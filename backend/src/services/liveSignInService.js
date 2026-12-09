@@ -2,6 +2,8 @@ import { upsertGoogleUser } from '../repositories/usersRepository.js';
 import { getOrCreateLiveWorkspace } from '../repositories/workspacesRepository.js';
 import { issueSession } from './sessionService.js';
 
+export class LiveAccountNotAllowedError extends Error {}
+
 /** Call only with a server-verified Google identity, never browser claims. */
 export async function establishLiveSession(
   pool,
@@ -21,7 +23,7 @@ export async function establishLiveSession(
     !email ||
     !allowedEmails.includes(email)
   ) {
-    throw new Error('Google identity is not eligible for Live Mode.');
+    throw new LiveAccountNotAllowedError('Google identity is not eligible for Live Mode.');
   }
 
   const client = await pool.connect();

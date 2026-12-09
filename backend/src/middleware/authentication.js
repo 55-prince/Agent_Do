@@ -1,26 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { resolveSession } from '../services/sessionService.js';
-
-function sessionTokenFromCookie(header) {
-  const matches = (header ?? '')
-    .split(';')
-    .map((part) => part.trim())
-    .filter((part) => part.startsWith('agentdo_session='));
-
-  if (matches.length !== 1) {
-    return null;
-  }
-
-  try {
-    return decodeURIComponent(matches[0].slice('agentdo_session='.length));
-  } catch {
-    return null;
-  }
-}
+import { cookieValue } from '../utils/sessionCookie.js';
 
 export function requireSession(db) {
   return async (request, response, next) => {
-    const token = sessionTokenFromCookie(request.headers.cookie);
+    const token = cookieValue(request.headers.cookie, 'agentdo_session');
     const session = await resolveSession(db, token);
 
     if (!session) {
