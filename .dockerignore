@@ -1,0 +1,13 @@
+.git
+.agents
+node_modules
+dist
+.env
+.env.*
+.cache
+.npm-cache
+.tmp
+coverage
+test-results
+playwright-report
+*.log
