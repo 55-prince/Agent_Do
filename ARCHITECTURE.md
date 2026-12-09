@@ -1,10 +1,10 @@
 # AgentDo — MVP Architecture
 
-**Status** — Proposed for final approval. [PRD.md](PRD.md) is approved and governs product scope. This document proposes implementation details for the two-day submission. Project setup and implementation begin after architecture approval.
+**Status** — Approved. [PRD.md](PRD.md) governs product scope. The product owner explicitly approved migrating the application, tests, and tooling to JavaScript ES modules.
 
 ## 1. System layout
 
-AgentDo is one deployable TypeScript application. Express serves the React production build and the browser API on the same HTTPS origin. A private loopback listener in the same process serves MCP. Supabase supplies PostgreSQL and private object storage. Google and the AI providers are outbound integrations.
+AgentDo is one deployable JavaScript ES module application. Express serves the React production build and the browser API on the same HTTPS origin. A private loopback listener in the same process serves MCP. Supabase supplies PostgreSQL and private object storage. Google and the AI providers are outbound integrations.
 
 ```mermaid
 flowchart LR
@@ -55,8 +55,8 @@ flowchart LR
 
 | Layer | Selected technology and dependencies |
 | --- | --- |
-| Browser | React, Vite, Tailwind CSS, TypeScript, browser `fetch` and SSE |
-| Application | Node.js 24 LTS, Express, TypeScript, Zod, Helmet, Multer with strict multipart limits |
+| Browser | React JSX, Vite, Tailwind CSS, browser `fetch` and SSE |
+| Application | Node.js 24 LTS, native JavaScript ES modules, Express, Zod runtime validation, Helmet, Multer with strict multipart limits |
 | Orchestration | `@langchain/langgraph` for explicit graph nodes and transitions, with durable run state in the application database |
 | MCP | Official TypeScript SDK v2 using `@modelcontextprotocol/client`, `@modelcontextprotocol/server`, and `@modelcontextprotocol/node` for stateless Streamable HTTP |
 | Authentication and authorization | `google-auth-library` for OAuth and OIDC, `jose` for internal tokens, Node `crypto` for session secrets and AES-GCM token encryption |
@@ -69,11 +69,11 @@ flowchart LR
 
 Pin and verify compatible package versions during implementation. Model IDs and their free-tier availability are deployment configuration and must pass live capability checks. [Node release status](https://nodejs.org/en/about/previous-releases) · [LangGraph JS overview](https://docs.langchain.com/oss/javascript/langgraph/overview) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 
-### Database client recommendation for approval
+### Database client
 
 **Use `node-postgres` (`pg`) for this MVP.** Approval claims, usage reservations, and tenant-filtered vector searches are central to the project. Parameterized SQL keeps their predicates, constraints, and locking visible. Keep SQL in feature repositories and run each transaction on one checked-out client. Version plain SQL migrations and validate returned records at the use boundary. Drizzle offers typed queries and schema tooling, and supports pgvector. It would be a reasonable choice if typed CRUD were the priority, with specialized SQL still useful for the concurrent paths. Choose one data access library. [node-postgres transactions](https://node-postgres.com/features/transactions) · [Drizzle PostgreSQL extensions](https://orm.drizzle.team/docs/extensions)
 
-### Planned repository structure
+### Repository structure
 
 ```text
 Agent_Do/
@@ -83,15 +83,21 @@ Agent_Do/
   .env.example
   package.json
   Dockerfile
+  render.yaml
+  vite.config.js
+  vitest.config.js
+  playwright.config.js
   client/
+    index.html
     src/
-      auth/
-      agents/
-      chat/
-      documents/
-      demo/
+      main.jsx
+      workspace.jsx
+      api.js
   server/
     src/
+      index.js
+      app.js
+      worker.js
       auth/
       db/
       agents/
@@ -109,12 +115,15 @@ Agent_Do/
     migrations/
   fixtures/
     demo/
+  scripts/
+    check-syntax.js
   tests/
     integration/
     e2e/
+    support/
 ```
 
-Keep one npm project. Share only browser-safe types and validation contracts. Put unit tests next to their modules and cross-module checks in `tests/`.
+Keep one npm project. Use explicit `.js` paths for relative server imports and share browser-safe Zod contracts. Vite transforms `.jsx` and builds the client into `dist/client`. Node starts `server/src/index.js` directly. Keep integration and browser tests in `tests/`.
 
 ## 3. PostgreSQL schema and isolation
 
@@ -329,7 +338,7 @@ Allow missing provider keys at runtime and skip those adapters. The assignment a
 
 ## 12. Deployment and two-day implementation order
 
-Use one Render Docker web service in a region close to Supabase. Build the React client and TypeScript server in the container build. Run as a non-root user with a public Express listener on `0.0.0.0:$PORT` and the private MCP listener on loopback. Package Poppler and Tesseract for the OCR path and verify a scanned-PDF smoke test on the chosen instance. Use temporary disk only for processing. Restore all durable state from Supabase, and resume queued work and read-only action reconciliation after restart.
+Use one Render Docker web service in a region close to Supabase. The build stage runs `npm run build:client`. The runtime image copies the client bundle, JavaScript source, shared contracts, fixtures, and SQL migrations. It starts `node server/src/index.js` as a non-root user with a public Express listener on `0.0.0.0:$PORT` and the private MCP listener on loopback. Package Poppler and Tesseract for the OCR path and verify a scanned-PDF smoke test on the chosen instance. Use temporary disk only for processing. Restore all durable state from Supabase, and resume queued work and read-only action reconciliation after restart.
 
 Use the Render free instance for the assignment if it meets the rehearsal, and disclose its cold start and idle behavior. Render Free spins down after 15 idle minutes, so processing can pause while the service sleeps and resume when it starts again. Downgrade OCR to the documented text-only path if the deployed instance cannot run it reliably. Configure the host’s HTTPS URL, three Google redirect URLs, a lightweight readiness check, and the deployment secrets. No paid AI usage is enabled by deployment. An always-on host is a later operational option if the owner wants it. [Render web services](https://render.com/docs/web-services) · [Render Free limitations](https://render.com/docs/free)
 
@@ -354,6 +363,6 @@ Use unit tests for policies, validators, provider adapters, and recovery decisio
 | Demo and limits | Verify anonymous access, persistent indicator, private sample/upload data, writes visible after reload, changed availability, rejection, reset, and zero calls to real Google APIs. Load-test concurrent daily and global reservations, per-minute limits, and reset or new-session abuse controls. |
 | Hosted submission | A reviewer can open the deployed Demo Mode immediately after service startup. Dedicated Google test accounts prove real reads, send, and booking after explicit approval. The video shows a cited document answer, relevant email, Calendar availability, and sequential approvals. The README explains setup, modes, recovery, and release limits. |
 
-## 14. Final approval
+## 14. Approved implementation decisions
 
-Approve this architecture and confirm the `node-postgres` recommendation before creating the project scaffold. The architecture uses the approved product scope, plus the proposed single Render deployment, separated OAuth grants, and explicit database-backed recovery paths. Model and package pins are verified during implementation without changing the approved provider order or enabling paid usage.
+The product owner approved `node-postgres`, one Render deployment, separated OAuth grants, and database-backed recovery. The approved JavaScript migration retains the official MCP TypeScript SDK for protocol communication from JavaScript. Model and package pins are verified during implementation, and paid usage requires explicit approval.

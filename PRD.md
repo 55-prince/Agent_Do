@@ -1,6 +1,6 @@
 # AgentDo — Product Requirements Document
 
-**Status** — Draft for product review. This document records the decisions from Phase 1, Rounds 1–8. After PRD review, `ARCHITECTURE.md` must be agreed and locked before project setup or implementation begins.
+**Status** — Approved. This document records the decisions from Phase 1, Rounds 1–8 and the explicitly approved migration to JavaScript ES modules.
 
 ## 1. Product goal
 
@@ -145,7 +145,7 @@ Configure limits through environment variables. Persist counters and rate-limit 
 
 ## 9. Agreed implementation constraints
 
-- Use React, Vite, and Tailwind CSS for the frontend. Serve its production build from the Node.js and Express backend. Use TypeScript throughout, Zod for validation, LangGraph for the agent workflow, and standard Node.js PDF extraction with lightweight OCR fallback.
+- Use modern JavaScript ES modules throughout. Build the React JSX client with Vite and Tailwind CSS, then serve it from the Node.js 24 LTS and Express backend. Use Zod for runtime validation, LangGraph for the agent workflow, and standard Node.js PDF extraction with lightweight OCR fallback.
 - Use managed Supabase PostgreSQL with pgvector and private Supabase Storage. Keep the application and MCP service in one deployment. Use PostgreSQL for users and sessions, encrypted Google credentials, agents and assignments, chats and source dependencies, approvals and workflow state, quotas, demo data, and document metadata, chunks, and embeddings. PostgreSQL serves as the application database and vector store.
 - Use version-controlled migrations, foreign keys, unique constraints, appropriate indexes, and transactions for usage reservations and action execution. Use JSONB when flexible structured data is appropriate. Choose Drizzle or `node-postgres` based on which makes transactions and vector queries simplest to implement and test.
 - Keep database credentials, privileged storage keys, Google secrets, and LLM API keys server-side in environment variables. Encrypt user OAuth credentials in storage. Keep secrets out of Git and the frontend bundle. Use managed persistence for application records and original PDFs so they survive app restarts and redeployments.
@@ -166,4 +166,4 @@ The submission includes a deployed Demo Mode reviewers can use immediately, a Li
 
 ## 11. Review and architecture handoff
 
-Review and approve this PRD first. Then lock `ARCHITECTURE.md` before implementation or setup. The architecture review will confirm the app host, database client, package and model choices, and how the system enforces the approved permission, recovery, retention, and usage requirements. Keep the two-day build focused on verifiable user flows and the agreed fallback paths.
+The approved [architecture](ARCHITECTURE.md) records the host, database client, and enforcement design. The approved move to JavaScript applies to the application, tests, and tooling. The product requirements and acceptance criteria above continue to govern the release.

@@ -1,20 +1,29 @@
 # AgentDo implementation progress
 
-## Delivery checklist
+AgentDo is being rebuilt in small, reviewed batches. The earlier implementation is preserved locally on `codex/restart-checkpoint`; its feature and test results do not describe the current application.
 
-- [x] Approved [PRD](PRD.md) and [architecture](ARCHITECTURE.md)
-- [x] Confirmed existing Git repository, Node 24, and package engine and peer constraints
-- [ ] Install pinned dependencies, produce lockfile, and verify build
-- [ ] PostgreSQL schema, transactional migrations, and isolation checks
-- [ ] Demo session, fixture data, custom agents, chat, and approved simulated writes
-- [ ] Google sign-in, independent tool connections, Live writes, and provider recovery
-- [ ] Document access, PDF and Markdown ingestion, OCR, retrieval, and citations
-- [ ] LangGraph, real MCP v2, provider fallback, and permission-aware memory
-- [ ] Usage limits, security checks, and acceptance tests
-- [ ] Docker image, Render deployment, walkthrough, and Live provider smoke checks
+## Implemented in the current rebuild
 
-## External checks
+- [x] Node.js 24 npm workspaces for `frontend` and `backend`.
+- [x] Basic Express server, health endpoint, and production React asset serving.
+- [x] React, Vite, Tailwind CSS, and two basic routes.
+- [x] PostgreSQL pool configuration with certificate validation and TLS safeguards.
+- [x] Read-only database connection check using the configured development connection.
 
-- The repository has no Git remote. Render deployment requires an authorized Render deployment path and a repository or container source.
-- No Supabase, Google, or AI provider credentials were configured at the initial check. Live services and cloud persistence still require account configuration.
-- Docker Desktop's daemon was unavailable at the initial check. The app build and database tests can run independently of the local Docker daemon.
+## Verified
+
+- `npm run check:syntax`: 9 JavaScript files passed.
+- `npm run build`: the frontend production build passed.
+- `npm run check:database`: `SELECT 1` succeeded against the configured database without changing data.
+- Local pool configuration checks passed without making database connections.
+
+## Still to build and verify
+
+- [ ] Database repositories and a migration runner for the existing SQL migrations.
+- [ ] Authentication, sessions, Google tool connections, and agent management.
+- [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
+- [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
+- [ ] Session-isolated Demo Mode, usage limits, security tests, and browser tests.
+- [ ] Docker, Render deployment, and real external integration checks.
+
+The protected SQL migrations have not been run by the rebuilt application. Existing cloud data and resources have not been reset or changed.
