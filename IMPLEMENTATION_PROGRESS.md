@@ -11,6 +11,7 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - [x] Read-only database connection check using the configured development connection.
 - [x] Migration runner with an offline plan, checksum ledger, advisory lock, and per-file transactions. Applying migrations requires a separate command and approval.
 - [x] Foundation repositories for Google users, Live and Demo workspaces, sessions, and one-time OAuth attempts.
+- [x] Internal session and Live sign-in services with random cookie-token material, hashed token storage, CSRF generation, bounded lifetime, Live allowlist gate, and transactional user/workspace/session creation.
 
 ## Verified
 
@@ -22,10 +23,11 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - `node scripts/migrate.js --apply` with empty migration settings: rejected before connecting, as intended.
 - Read-only Supabase inspection found the migration ledger, `agentdo.users`, and pgvector. Both recorded migration checksums match the current SQL files; no migration is pending.
 - `npm run check:syntax`: 14 JavaScript files passed after the repository batch; all four repository modules imported and exported successfully.
+- `npm run check:syntax`: 16 JavaScript files passed after the service batch. Local controlled-client checks passed for token format, hashing, CSRF separation, invalid lifetimes, session lookup and revocation, allowlist rejection, transaction commit, rollback-error preservation, and connection release. No Supabase write was made.
 
 ## Still to build and verify
 
-- [ ] Authentication and session services, server-side workspace resolution, and application-level database integration.
+- [ ] Google ID-token verification and allowlist integration, secure cookie delivery, HTTP authentication middleware, and application-level database integration.
 - [ ] Authentication, sessions, Google tool connections, and agent management.
 - [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
 - [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
@@ -42,4 +44,4 @@ Both protected SQL migrations were already recorded as applied in the configured
 
 ## Next proposed batch
 
-Propose authentication and session services that validate Google identity, hash browser tokens, create or look up users and workspaces in a transaction, and resolve workspace ownership from the verified session. Apply future SQL migrations only after separate explicit approval.
+Propose Google OAuth identity verification, cookie handling, and authentication middleware. The current sign-in service is internal only; no browser route can call it until cryptographic Google verification is implemented. Apply future SQL migrations only after separate explicit approval.
