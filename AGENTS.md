@@ -36,3 +36,9 @@ Before finishing any implementation or refactor task:
 - Keep explanations simple, practical, and educational. Avoid unnecessary abstractions, dependencies, repeated full-repository inspections, and excessive testing of trivial changes. Run focused checks for small changes and comprehensive tests at meaningful integration checkpoints. Do not rebuild or modify completed working modules without approval.
 - Preserve existing database configuration, environment variable names, credentials, migration history, security safeguards, and verified integration fixes. Never expose secrets. Obtain explicit approval before cloud migrations, destructive operations, paid services, or changes to production data.
 - After each approved implementation batch, update `IMPLEMENTATION_PROGRESS.md` with completed work, verification results, important decisions, limitations, and the next proposed batch. Distinguish implemented behavior from planned requirements and mocked checks from real external verification.
+
+## 5. Function Comments
+
+- Add a short, meaningful purpose comment above each function definition. Explain what it is responsible for in plain English.
+- Add comments inside functions only for important security checks, complex logic, or non-obvious decisions. Do not comment every line or restate straightforward code.
+- Use meaningful names and keep comments concise. Preserve essential validation, authorization, and error handling while avoiding unnecessary helpers and abstractions.

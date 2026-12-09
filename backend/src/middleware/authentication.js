@@ -48,12 +48,21 @@ export function requireCsrf(request, response, next) {
   next();
 }
 
+// Accept state-changing requests only from the app or the fixed local Vite origin.
 export function requireTrustedOrigin(request, response, next) {
-  const expectedOrigin = process.env.APP_BASE_URL
-    ? new URL(process.env.APP_BASE_URL).origin
+  const baseUrl = process.env.APP_BASE_URL
+    ? new URL(process.env.APP_BASE_URL)
     : null;
+  const allowedOrigins = new Set(baseUrl ? [baseUrl.origin] : []);
 
-  if (!expectedOrigin || request.get('origin') !== expectedOrigin) {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    ['localhost', '127.0.0.1'].includes(baseUrl?.hostname)
+  ) {
+    allowedOrigins.add('http://localhost:5173');
+  }
+
+  if (!allowedOrigins.has(request.get('origin'))) {
     response.status(403).json({ message: 'Invalid request origin.' });
     return;
   }
