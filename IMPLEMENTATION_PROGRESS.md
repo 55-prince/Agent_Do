@@ -12,6 +12,7 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - [x] Migration runner with an offline plan, checksum ledger, advisory lock, and per-file transactions. Applying migrations requires a separate command and approval.
 - [x] Foundation repositories for Google users, Live and Demo workspaces, sessions, and one-time OAuth attempts.
 - [x] Internal session and Live sign-in services with random cookie-token material, hashed token storage, CSRF generation, bounded lifetime, Live allowlist gate, and transactional user/workspace/session creation.
+- [x] Google login ID-token verifier, production-secure session cookie formatting, and HTTP session, CSRF, and origin middleware. These are not yet mounted on login routes.
 
 ## Verified
 
@@ -24,10 +25,11 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - Read-only Supabase inspection found the migration ledger, `agentdo.users`, and pgvector. Both recorded migration checksums match the current SQL files; no migration is pending.
 - `npm run check:syntax`: 14 JavaScript files passed after the repository batch; all four repository modules imported and exported successfully.
 - `npm run check:syntax`: 16 JavaScript files passed after the service batch. Local controlled-client checks passed for token format, hashing, CSRF separation, invalid lifetimes, session lookup and revocation, allowlist rejection, transaction commit, rollback-error preservation, and connection release. No Supabase write was made.
+- `npm run check:syntax`: 19 JavaScript files passed after the Google boundary batch. Controlled local checks passed for Google claim and nonce validation, sanitized verification errors, production cookie flags, session-derived workspace ownership, CSRF rejection, and origin rejection. `google-auth-library@11.4.0` installed; npm reported zero vulnerabilities. No real Google login or Supabase write was performed.
 
 ## Still to build and verify
 
-- [ ] Google ID-token verification and allowlist integration, secure cookie delivery, HTTP authentication middleware, and application-level database integration.
+- [ ] Google OAuth login redirects and callback, cookie delivery, registration of session middleware on real routes, and application-level database integration.
 - [ ] Authentication, sessions, Google tool connections, and agent management.
 - [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
 - [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
@@ -44,4 +46,4 @@ Both protected SQL migrations were already recorded as applied in the configured
 
 ## Next proposed batch
 
-Propose Google OAuth identity verification, cookie handling, and authentication middleware. The current sign-in service is internal only; no browser route can call it until cryptographic Google verification is implemented. Apply future SQL migrations only after separate explicit approval.
+Propose the actual Google sign-in OAuth start and callback flow using one-time database state, PKCE, nonce, and browser binding. Mount only reviewed routes, set the session cookie without exposing its token in JSON, and verify the flow with a dedicated fictional test account. Apply future SQL migrations only after separate explicit approval.
