@@ -55,8 +55,8 @@ flowchart LR
 
 | Layer | Selected technology and dependencies |
 | --- | --- |
-| Browser | React JSX, Vite, Tailwind CSS, browser `fetch` and SSE |
-| Application | Node.js 24 LTS, native JavaScript ES modules, Express, Zod runtime validation, Helmet, Multer with strict multipart limits |
+| Browser | React JSX, Vite, Tailwind CSS, Redux Toolkit and React Redux for shared state, browser `fetch` and SSE |
+| Application | Node.js 24 LTS, native JavaScript ES modules, Express with routes, controllers, services, repositories, middleware and configuration modules, Zod runtime validation, Helmet, Multer with strict multipart limits |
 | Orchestration | `@langchain/langgraph` for explicit graph nodes and transitions, with durable run state in the application database |
 | MCP | Official TypeScript SDK v2 using `@modelcontextprotocol/client`, `@modelcontextprotocol/server`, and `@modelcontextprotocol/node` for stateless Streamable HTTP |
 | Authentication and authorization | `google-auth-library` for OAuth and OIDC, `jose` for internal tokens, Node `crypto` for session secrets and AES-GCM token encryption |
@@ -71,44 +71,54 @@ Pin and verify compatible package versions during implementation. Model IDs and 
 
 ### Database client
 
-**Use `node-postgres` (`pg`) for this MVP.** Approval claims, usage reservations, and tenant-filtered vector searches are central to the project. Parameterized SQL keeps their predicates, constraints, and locking visible. Keep SQL in feature repositories and run each transaction on one checked-out client. Version plain SQL migrations and validate returned records at the use boundary. Drizzle offers typed queries and schema tooling, and supports pgvector. It would be a reasonable choice if typed CRUD were the priority, with specialized SQL still useful for the concurrent paths. Choose one data access library. [node-postgres transactions](https://node-postgres.com/features/transactions) · [Drizzle PostgreSQL extensions](https://orm.drizzle.team/docs/extensions)
+**Use `node-postgres` (`pg`) for this MVP.** Approval claims, usage reservations, and tenant-filtered vector searches are central to the project. Parameterized SQL keeps their predicates, constraints, and locking visible. Keep SQL in feature repositories and run each transaction on one checked-out client. Version plain SQL migrations and validate returned records at the use boundary. Do not introduce an ORM. [node-postgres transactions](https://node-postgres.com/features/transactions)
 
 ### Repository structure
 
 ```text
 Agent_Do/
+  AGENTS.md
   PRD.md
   ARCHITECTURE.md
+  IMPLEMENTATION_PROGRESS.md
   README.md
   .env.example
   package.json
+  package-lock.json
   Dockerfile
   render.yaml
-  vite.config.js
-  vitest.config.js
-  playwright.config.js
-  client/
+  frontend/
+    package.json
     index.html
+    vite.config.js
+    public/
     src/
       main.jsx
-      workspace.jsx
-      api.js
-  server/
+      App.jsx
+      assets/
+      components/
+      pages/
+      store/slices/
+      hooks/
+      services/
+      utils/
+      styles/
+  backend/
+    package.json
+    certs/prod-ca-2021.crt
     src/
       index.js
       app.js
-      worker.js
-      auth/
-      db/
-      agents/
-      chat/
+      config/
+      controllers/
+      routes/
+      middleware/
+      services/
+      repositories/
+      integrations/
       mcp/
-      approvals/
-      integrations/google/
-      ai/
-      documents/
-      demo/
-      usage/
+      workers/
+      utils/
   shared/
     contracts/
   db/
@@ -117,13 +127,16 @@ Agent_Do/
     demo/
   scripts/
     check-syntax.js
+    check-database.js
   tests/
     integration/
     e2e/
     support/
 ```
 
-Keep one npm project. Use explicit `.js` paths for relative server imports and share browser-safe Zod contracts. Vite transforms `.jsx` and builds the client into `dist/client`. Node starts `server/src/index.js` directly. Keep integration and browser tests in `tests/`.
+Use one root npm workspace with separate `frontend/package.json` and `backend/package.json`; create target folders only as their approved features need them. Keep React component state local and use Redux Toolkit for shared authentication, agents, conversations, documents, approvals, and connection state when implemented. Use explicit `.js` paths for relative backend imports and share browser-safe Zod contracts. Vite transforms `.jsx` and builds the frontend into `frontend/dist`. Express serves that build in production. Keep integration and browser tests in `tests/` when introduced.
+
+Current root commands are `npm run dev:frontend`, `npm run dev:backend`, `npm run build`, `npm start`, `npm run check:syntax`, and the read-only `npm run check:database`. The backend development script loads the existing ignored `.env.local`; production receives environment settings from Render. The database uses the configured Supabase PostgreSQL URL, verifies TLS certificates with the public CA in `backend/certs/`, and keeps credentials server-side. The migration runner and deployment files are planned, not yet implemented in the guided rebuild.
 
 ## 3. PostgreSQL schema and isolation
 
@@ -338,7 +351,7 @@ Allow missing provider keys at runtime and skip those adapters. The assignment a
 
 ## 12. Deployment and two-day implementation order
 
-Use one Render Docker web service in a region close to Supabase. The build stage runs `npm run build:client`. The runtime image copies the client bundle, JavaScript source, shared contracts, fixtures, and SQL migrations. It starts `node server/src/index.js` as a non-root user with a public Express listener on `0.0.0.0:$PORT` and the private MCP listener on loopback. Package Poppler and Tesseract for the OCR path and verify a scanned-PDF smoke test on the chosen instance. Use temporary disk only for processing. Restore all durable state from Supabase, and resume queued work and read-only action reconciliation after restart.
+Use one Render Docker web service in a region close to Supabase. The planned build stage runs `npm run build` for the frontend workspace. The runtime image copies `frontend/dist`, the backend JavaScript source, the public database CA certificate, shared contracts, fixtures, and SQL migrations. It starts `npm start`, which runs `backend/src/index.js` as a non-root user with a public Express listener on `0.0.0.0:$PORT` and the private MCP listener on loopback. Package Poppler and Tesseract for the OCR path and verify a scanned-PDF smoke test on the chosen instance. Use temporary disk only for processing. Restore all durable state from Supabase, and resume queued work and read-only action reconciliation after restart.
 
 Use the Render free instance for the assignment if it meets the rehearsal, and disclose its cold start and idle behavior. Render Free spins down after 15 idle minutes, so processing can pause while the service sleeps and resume when it starts again. Downgrade OCR to the documented text-only path if the deployed instance cannot run it reliably. Configure the host’s HTTPS URL, three Google redirect URLs, a lightweight readiness check, and the deployment secrets. No paid AI usage is enabled by deployment. An always-on host is a later operational option if the owner wants it. [Render web services](https://render.com/docs/web-services) · [Render Free limitations](https://render.com/docs/free)
 

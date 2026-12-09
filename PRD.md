@@ -145,9 +145,9 @@ Configure limits through environment variables. Persist counters and rate-limit 
 
 ## 9. Agreed implementation constraints
 
-- Use modern JavaScript ES modules throughout. Build the React JSX client with Vite and Tailwind CSS, then serve it from the Node.js 24 LTS and Express backend. Use Zod for runtime validation, LangGraph for the agent workflow, and standard Node.js PDF extraction with lightweight OCR fallback.
+- Use modern JavaScript ES modules throughout. Build the React JSX frontend with Vite and Tailwind CSS, then serve it from the Node.js 24 LTS and Express backend. Use separate frontend and backend npm workspaces, Redux Toolkit for appropriate shared frontend state, conventional Express layers, Zod for runtime validation, LangGraph for the agent workflow, and standard Node.js PDF extraction with lightweight OCR fallback.
 - Use managed Supabase PostgreSQL with pgvector and private Supabase Storage. Keep the application and MCP service in one deployment. Use PostgreSQL for users and sessions, encrypted Google credentials, agents and assignments, chats and source dependencies, approvals and workflow state, quotas, demo data, and document metadata, chunks, and embeddings. PostgreSQL serves as the application database and vector store.
-- Use version-controlled migrations, foreign keys, unique constraints, appropriate indexes, and transactions for usage reservations and action execution. Use JSONB when flexible structured data is appropriate. Choose Drizzle or `node-postgres` based on which makes transactions and vector queries simplest to implement and test.
+- Use `node-postgres` (`pg`) with parameterized SQL in repositories. Keep version-controlled migrations, foreign keys, unique constraints, appropriate indexes, and transactions for usage reservations and action execution. Use JSONB when flexible structured data is appropriate.
 - Keep database credentials, privileged storage keys, Google secrets, and LLM API keys server-side in environment variables. Encrypt user OAuth credentials in storage. Keep secrets out of Git and the frontend bundle. Use managed persistence for application records and original PDFs so they survive app restarts and redeployments.
 
 ## 10. Acceptance and release evidence

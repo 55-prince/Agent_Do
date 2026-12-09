@@ -25,3 +25,14 @@ Before finishing any implementation or refactor task:
 1. Review your `git diff` against `.agents/skills/deslop/SKILL.md` and clean up any AI clutter, cramped formatting, or deep nesting.
 2. Run a structural check against `.agents/skills/thermo-nuclear-code-quality-review/SKILL.md` (boundary cleanliness, no unnecessary abstractions, no duplicated logic).
 3. Run `npm run check:syntax` and relevant tests, and report exact results honestly.
+
+## 4. Guided Rebuild Workflow
+
+- Rebuild AgentDo progressively under the approved `frontend/` and `backend/` architecture. Preserve all product requirements in `PRD.md`, architectural decisions, and working fixes. After context compaction or a model switch, consult the repository documentation and current code rather than restarting completed work.
+- Use native JavaScript ES modules, React JSX, and separate frontend and backend npm workspaces. Use conventional routes, controllers, services, repositories, middleware, and configuration modules when needed. Use Redux Toolkit for appropriate shared frontend state and React state for component-specific concerns.
+- Group approximately five logically related tasks into each batch. Do not artificially split trivial related changes into separate approval requests. Reduce batch size for complex work. Do not implement multiple batches or an entire feature independently.
+- Before each batch, explain its objective, exact files, each file's responsibility, dependencies, interactions, complete proposed code for new files, relevant diffs for existing files, expected behavior, and verification commands. Wait for explicit user approval.
+- After approval, implement only that batch. Explain the execution flow and changed files, report exact verification results and limitations, then stop for review. Handle minor fixes needed to finish the approved batch without separate approval; obtain approval for material changes outside it.
+- Keep explanations simple, practical, and educational. Avoid unnecessary abstractions, dependencies, repeated full-repository inspections, and excessive testing of trivial changes. Run focused checks for small changes and comprehensive tests at meaningful integration checkpoints. Do not rebuild or modify completed working modules without approval.
+- Preserve existing database configuration, environment variable names, credentials, migration history, security safeguards, and verified integration fixes. Never expose secrets. Obtain explicit approval before cloud migrations, destructive operations, paid services, or changes to production data.
+- After each approved implementation batch, update `IMPLEMENTATION_PROGRESS.md` with completed work, verification results, important decisions, limitations, and the next proposed batch. Distinguish implemented behavior from planned requirements and mocked checks from real external verification.

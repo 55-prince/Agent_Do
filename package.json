@@ -15,6 +15,7 @@
     "build": "npm run build --workspace frontend",
     "start": "npm run start --workspace backend",
     "check:syntax": "node scripts/check-syntax.js",
-    "check:database": "node --env-file-if-exists=.env.local scripts/check-database.js"
+    "check:database": "node --env-file-if-exists=.env.local scripts/check-database.js",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.js"
   }
 }
