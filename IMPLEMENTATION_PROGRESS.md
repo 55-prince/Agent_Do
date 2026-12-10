@@ -33,11 +33,16 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - `npm run build`: Vite 8.4.2 compiled 109 modules. Rolldown reported a nonblocking `use client` directive warning from React Router.
 - Local mocked Express checks passed for session lookup, safe JSON, logout revocation, duplicate protection at the Redux request boundary, CSRF, trusted Vite origin, untrusted-origin rejection, no-store responses, and expired cookies. No Supabase write was made.
 - Local Redux checks passed for session load, API error and retry states, duplicate in-flight logout prevention, and state clearing after logout. An in-process production route check returned React HTML for `/account` and 404 for an unknown API route.
-- A real browser refresh and a cross-process Vite proxy check were not completed because localhost connections timed out in this execution environment. The route and origin rules were checked locally with mocked requests; actual browser and Google sign-in behavior remain unverified.
+- At the end of the session UI implementation batch, browser refresh, cross-process Vite proxy, and real Google sign-in had not yet been verified. The later checks below supersede that earlier limitation.
+- After identity OAuth configuration, presence-only checks confirmed `GOOGLE_LOGIN_CLIENT_ID`, `GOOGLE_LOGIN_CLIENT_SECRET`, `OAUTH_STATE_SECRET`, `LIVE_TEST_EMAIL_ALLOWLIST`, and `DATABASE_URL`. `APP_BASE_URL=http://localhost:3000` generated `http://localhost:3000/auth/google/login/callback`; no secret values were displayed.
+- Real local Express and Vite servers started. Direct Express and proxied Vite `/healthz` returned 200; `/account` returned the React HTML from both. `/api/session` without a cookie returned 401 through both. An unknown Express API route returned 404; `X-Powered-By` was absent.
+- Through the real Vite proxy, logout requests without a session returned 403 for a hostile or missing Origin and 401 for the trusted local Origin. No session was revoked by these requests.
+- The user completed real Google sign-in and sign-out and reported both working. In the browser after logout, directly visiting `/account` returned to Home. A read-only Supabase aggregate for configured test accounts found 3 revoked sessions and 0 active sessions, consistent with successful database revocation. This does not identify which individual browser action created each row.
+- The user confirmed that refreshing `/account` while signed in preserved the Live session. This was user-observed browser verification, not an automated browser assertion. Production-style Express serving was verified locally; a deployed Render production login has not been tested.
 
 ## Still to build and verify
 
-- [ ] Verify a real Google sign-in and browser refresh after adding the missing identity OAuth client ID and secret; no Live Google login has been performed yet.
+- [x] Confirm that the Account page remains signed in after a browser refresh during an active Live session (user-observed).
 - [ ] Gmail and Calendar connections, agent management, and later product features.
 - [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
 - [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
@@ -53,8 +58,8 @@ Both protected SQL migrations were already recorded as applied in the configured
 - Future implementation batches require a proposal and approval before work begins. Routine fixes within an approved batch can be completed without another approval.
 - Before public deployment, add OAuth start rate limiting, expired-attempt cleanup, and graceful shutdown of the shared PostgreSQL pool. The development Vite proxy now forwards `/healthz`, `/auth`, and `/api` to Express. Its local origin is permitted only during development with a local `APP_BASE_URL`.
 - Frontend navigation checks whether a session exists for display purposes; Express remains the authority for data access and logout. The production HTML fallback is limited to known routes, so missing API paths keep 404 responses.
-- The existing `APP_BASE_URL` produces the expected login callback path, and the configured OAuth state secret passed a basic length/diversity check without exposing its value. Random generation and the Google Cloud registered callback cannot be proven from local files. `GOOGLE_LOGIN_CLIENT_ID` and `GOOGLE_LOGIN_CLIENT_SECRET` are currently missing from the local environment, so Live Google login is unverified.
+- The existing `APP_BASE_URL` produces the expected login callback path, and the configured OAuth state secret passed a basic length/diversity check without exposing its value. The identity OAuth client ID and secret are now present locally. The user-reported real login indicates that Google accepted the configured callback; the exact Google Cloud settings were not inspected independently.
 
 ## Next proposed batch
 
-Complete real Google sign-in and browser verification once the existing Google Cloud project's identity OAuth client ID and secret are configured. Do not begin the next major feature without a separately approved batch. Apply future SQL migrations only after separate explicit approval.
+Propose the custom agent management batch for review. Do not begin implementation without a separately approved batch. Apply future SQL migrations only after separate explicit approval.
