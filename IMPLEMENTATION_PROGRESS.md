@@ -15,6 +15,7 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - [x] Google login ID-token verifier, production-secure session cookie formatting, and HTTP session, CSRF, and origin middleware. These are not yet mounted on login routes.
 - [x] Google login redirect and callback routes with one-time state, nonce, PKCE, browser binding, encrypted verifier storage, safe failure redirects, and production HTTPS enforcement. Gmail and Calendar grants remain separate.
 - [x] Current-session and logout APIs, Google login entry point, Redux authentication state, and protected Account navigation. Session tokens remain in HttpOnly cookies; Redux holds only display state and the CSRF value needed for guarded requests.
+- [x] Workspace-scoped agent list, detail, create, and full-update API with Zod validation for five permission switches, an 8,000-character instruction limit, no-store responses, and existing session, Origin, and CSRF guards.
 
 ## Verified
 
@@ -39,11 +40,13 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - Through the real Vite proxy, logout requests without a session returned 403 for a hostile or missing Origin and 401 for the trusted local Origin. No session was revoked by these requests.
 - The user completed real Google sign-in and sign-out and reported both working. In the browser after logout, directly visiting `/account` returned to Home. A read-only Supabase aggregate for configured test accounts found 3 revoked sessions and 0 active sessions, consistent with successful database revocation. This does not identify which individual browser action created each row.
 - The user confirmed that refreshing `/account` while signed in preserved the Live session. This was user-observed browser verification, not an automated browser assertion. Production-style Express serving was verified locally; a deployed Render production login has not been tested.
+- `npm install zod@4.6.7 --workspace backend --save-exact`: one package added, 160 audited, zero reported vulnerabilities. `npm run check:syntax`: 30 JavaScript files passed.
+- Local mocked HTTP verification passed 15 checks for list, detail, create, update, foreign-workspace 404 responses, invalid IDs, invalid permission values, malformed JSON, denied Origins and CSRF, unauthenticated writes, and no-store headers. After increasing the JSON body limit to 32 KB to accommodate non-ASCII instructions, four focused checks passed for 8,000-character POST and PUT requests, the 8,001-character rejection, and an oversized-body 413. A separate 14-check controller verification covered all five missing or non-boolean permission switches, extra fields, name validation, and the 8,000/8,001-character boundary. No Supabase write or migration was executed.
 
 ## Still to build and verify
 
 - [x] Confirm that the Account page remains signed in after a browser refresh during an active Live session (user-observed).
-- [ ] Gmail and Calendar connections, agent management, and later product features.
+- [ ] Frontend agent listing and editing, document assignments, Gmail and Calendar connections, and later product features.
 - [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
 - [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
 - [ ] Session-isolated Demo Mode, usage limits, security tests, and browser tests.
@@ -59,7 +62,8 @@ Both protected SQL migrations were already recorded as applied in the configured
 - Before public deployment, add OAuth start rate limiting, expired-attempt cleanup, and graceful shutdown of the shared PostgreSQL pool. The development Vite proxy now forwards `/healthz`, `/auth`, and `/api` to Express. Its local origin is permitted only during development with a local `APP_BASE_URL`.
 - Frontend navigation checks whether a session exists for display purposes; Express remains the authority for data access and logout. The production HTML fallback is limited to known routes, so missing API paths keep 404 responses.
 - The existing `APP_BASE_URL` produces the expected login callback path, and the configured OAuth state secret passed a basic length/diversity check without exposing its value. The identity OAuth client ID and secret are now present locally. The user-reported real login indicates that Google accepted the configured callback; the exact Google Cloud settings were not inspected independently.
+- Agent instructions use an application-level 8,000-character cap and a 32 KB JSON body limit so valid non-ASCII instructions fit; the existing PostgreSQL `text` column remains unchanged. Agent SQL always uses the workspace ID from the verified server-side session. Later tool execution must reload current agent permissions so editing or revoking a switch takes effect immediately.
 
 ## Next proposed batch
 
-Propose the custom agent management batch for review. Do not begin implementation without a separately approved batch. Apply future SQL migrations only after separate explicit approval.
+Propose the frontend agent API client, Redux state, listing page, creation/edit form, and five permission switches. Do not begin implementation without a separately approved batch. Apply future SQL migrations only after separate explicit approval.

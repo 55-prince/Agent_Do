@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createDatabasePool } from './config/database.js';
 import { handleError } from './middleware/handleError.js';
+import { createAgentRoutes } from './routes/agentRoutes.js';
 import { createGoogleLoginRoutes } from './routes/googleLoginRoutes.js';
 import { createSessionRoutes } from './routes/sessionRoutes.js';
 
@@ -19,6 +20,7 @@ app.disable('x-powered-by');
 
 app.use('/auth/google/login', createGoogleLoginRoutes(getDatabase));
 app.use('/api/session', createSessionRoutes(getDatabase));
+app.use('/api/agents', createAgentRoutes(getDatabase));
 
 app.get('/healthz', (_request, response) => {
   response.json({ status: 'ok' });
