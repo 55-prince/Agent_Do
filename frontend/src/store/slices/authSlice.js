@@ -10,7 +10,7 @@ export const loadSession = createAsyncThunk(
   fetchCurrentSession,
   {
     condition: (_, { getState }) =>
-      ['idle', 'error'].includes(getState().auth.status),
+      ['idle', 'error', 'anonymous'].includes(getState().auth.status),
   },
 );
 
@@ -31,6 +31,8 @@ export const logoutSession = createAsyncThunk(
 const initialState = {
   status: 'idle',
   userId: null,
+  userName: null,
+  userEmail: null,
   mode: null,
   csrfToken: null,
   logoutStatus: 'idle',
@@ -58,6 +60,8 @@ const authSlice = createSlice({
         const session = action.payload;
         state.status = session ? 'authenticated' : 'anonymous';
         state.userId = session?.userId ?? null;
+        state.userName = session?.userName ?? null;
+        state.userEmail = session?.userEmail ?? null;
         state.mode = session?.mode ?? null;
         state.csrfToken = session?.csrfToken ?? null;
         state.notice = null;

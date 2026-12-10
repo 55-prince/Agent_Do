@@ -23,17 +23,21 @@ export default function StatusPage() {
   }
 
   return (
-    <section className="space-y-4">
-      <h1 className="text-3xl font-semibold tracking-tight">System status</h1>
+    <section className="space-y-6">
+      <div><p className="eyebrow">Diagnostics</p>
+        <h1 className="page-title">System status</h1>
+        <p className="page-subtitle">Check whether the AgentDo backend is responding.</p></div>
+      <div className="panel max-w-xl p-6">
       <button
         type="button"
         onClick={handleCheck}
         disabled={status === 'checking'}
-        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+        className="button button--primary"
       >
         Check backend
       </button>
-      <p role="status" className="text-slate-600">{statusMessages[status]}</p>
+      <p role="status" className="small-muted mt-4">{statusMessages[status]}</p>
+      </div>
     </section>
   );
 }
