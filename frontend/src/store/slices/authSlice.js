@@ -35,12 +35,20 @@ const initialState = {
   csrfToken: null,
   logoutStatus: 'idle',
   logoutError: null,
+  notice: null,
 };
 
 const authSlice = createSlice({
   name: 'auth',
   initialState,
-  reducers: {},
+  reducers: {
+    // Clear private UI state when a protected API reports an expired session.
+    sessionExpired: () => ({
+      ...initialState,
+      status: 'anonymous',
+      notice: 'Your session expired. Sign in again.',
+    }),
+  },
   extraReducers(builder) {
     builder
       .addCase(loadSession.pending, (state) => {
@@ -52,6 +60,7 @@ const authSlice = createSlice({
         state.userId = session?.userId ?? null;
         state.mode = session?.mode ?? null;
         state.csrfToken = session?.csrfToken ?? null;
+        state.notice = null;
       })
       .addCase(loadSession.rejected, (state) => {
         state.status = 'error';
@@ -71,4 +80,5 @@ const authSlice = createSlice({
   },
 });
 
+export const { sessionExpired } = authSlice.actions;
 export default authSlice.reducer;

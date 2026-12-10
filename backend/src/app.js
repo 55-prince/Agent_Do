@@ -28,7 +28,7 @@ app.get('/healthz', (_request, response) => {
 
 app.use(express.static(frontendDist));
 
-app.get(['/', '/status', '/account'], (_request, response, next) => {
+app.get(['/', '/status', '/account', '/agents'], (_request, response, next) => {
   response.sendFile('index.html', { root: frontendDist }, (error) => {
     if (error?.status === 404 && !response.headersSent) {
       response.status(503).json({ message: 'Frontend build is unavailable.' });

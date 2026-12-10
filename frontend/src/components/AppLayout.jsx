@@ -19,7 +19,10 @@ export default function AppLayout() {
             <NavLink to="/" end className={navLinkClass}>Home</NavLink>
             <NavLink to="/status" className={navLinkClass}>System status</NavLink>
             {status === 'authenticated' && (
-              <NavLink to="/account" className={navLinkClass}>Account</NavLink>
+              <>
+                <NavLink to="/agents" className={navLinkClass}>Agents</NavLink>
+                <NavLink to="/account" className={navLinkClass}>Account</NavLink>
+              </>
             )}
           </nav>
         </div>

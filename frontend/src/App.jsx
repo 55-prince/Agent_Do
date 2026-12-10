@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Navigate, Route, Routes } from 'react-router';
 import AppLayout from './components/AppLayout.jsx';
 import AccountPage from './pages/AccountPage.jsx';
+import AgentsPage from './pages/AgentsPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import StatusPage from './pages/StatusPage.jsx';
 import { loadSession } from './store/slices/authSlice.js';
@@ -40,6 +41,10 @@ export default function App() {
         <Route
           path="account"
           element={<RequireAuth><AccountPage /></RequireAuth>}
+        />
+        <Route
+          path="agents"
+          element={<RequireAuth><AgentsPage /></RequireAuth>}
         />
       </Route>
     </Routes>

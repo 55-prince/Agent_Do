@@ -16,6 +16,7 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - [x] Google login redirect and callback routes with one-time state, nonce, PKCE, browser binding, encrypted verifier storage, safe failure redirects, and production HTTPS enforcement. Gmail and Calendar grants remain separate.
 - [x] Current-session and logout APIs, Google login entry point, Redux authentication state, and protected Account navigation. Session tokens remain in HttpOnly cookies; Redux holds only display state and the CSRF value needed for guarded requests.
 - [x] Workspace-scoped agent list, detail, create, and full-update API with Zod validation for five permission switches, an 8,000-character instruction limit, no-store responses, and existing session, Origin, and CSRF guards.
+- [x] Protected frontend Agents page with a local-state create/edit form, five off-by-default permission switches, Redux agent data, safe API errors, expired-session handling, and guards against duplicate or stale requests.
 
 ## Verified
 
@@ -42,11 +43,16 @@ AgentDo is being rebuilt in small, reviewed batches. The earlier implementation 
 - The user confirmed that refreshing `/account` while signed in preserved the Live session. This was user-observed browser verification, not an automated browser assertion. Production-style Express serving was verified locally; a deployed Render production login has not been tested.
 - `npm install zod@4.6.7 --workspace backend --save-exact`: one package added, 160 audited, zero reported vulnerabilities. `npm run check:syntax`: 30 JavaScript files passed.
 - Local mocked HTTP verification passed 15 checks for list, detail, create, update, foreign-workspace 404 responses, invalid IDs, invalid permission values, malformed JSON, denied Origins and CSRF, unauthenticated writes, and no-store headers. After increasing the JSON body limit to 32 KB to accommodate non-ASCII instructions, four focused checks passed for 8,000-character POST and PUT requests, the 8,001-character rejection, and an oversized-body 413. A separate 14-check controller verification covered all five missing or non-boolean permission switches, extra fields, name validation, and the 8,000/8,001-character boundary. No Supabase write or migration was executed.
+- `npm run check:syntax`: 32 JavaScript files passed after the frontend agent batch. `npm run build`: Vite 8.4.2 transformed 113 modules and built successfully; the existing React Router `use client` bundling warning remained nonblocking.
+- Nine mocked Redux/API checks passed for agent loading, create and edit responses, duplicate-save suppression, logout clearing, session switching, stale list responses, expired-session clearing, and non-JSON errors. A separate mocked check confirmed that opening a fresh form clears the prior save error.
+- In a browser against a temporary local mock server, the built Agents page showed a load error and successful retry, empty state, required-name validation, five disabled-by-default switches, creation and editing feedback, persisted switch values after refresh, and the approval/document-access explanations. A production-style check against the real Express app returned the React page for `/agents`, 401 and no-store for an unauthenticated `/api/agents`, and 404 for an unknown API path. The browser test used synthetic in-memory data; no agent create or edit request was sent to Supabase.
+- Two additional mocked guards passed: an old request's 401 could not expire a newer session, and agent loads and saves were blocked while logout was pending. After these changes, `npm run check:syntax` again passed 32 files and `npm run build` again passed 113 transformed modules.
+- A focused mocked race check passed for a failed save during a pending list request: the stale list response was ignored and loading did not remain stuck. Final `npm run check:syntax` and `npm run build` passed again after this adjustment.
 
 ## Still to build and verify
 
 - [x] Confirm that the Account page remains signed in after a browser refresh during an active Live session (user-observed).
-- [ ] Frontend agent listing and editing, document assignments, Gmail and Calendar connections, and later product features.
+- [ ] Manually verify agent creation and editing with an approved test account against the development Supabase database. Document assignments, Gmail and Calendar connections, and later product features remain to build.
 - [ ] AI providers, chat, LangGraph, MCP, approvals, and conversation memory.
 - [ ] Document upload, extraction, OCR, embeddings, pgvector retrieval, and citations.
 - [ ] Session-isolated Demo Mode, usage limits, security tests, and browser tests.
@@ -63,7 +69,8 @@ Both protected SQL migrations were already recorded as applied in the configured
 - Frontend navigation checks whether a session exists for display purposes; Express remains the authority for data access and logout. The production HTML fallback is limited to known routes, so missing API paths keep 404 responses.
 - The existing `APP_BASE_URL` produces the expected login callback path, and the configured OAuth state secret passed a basic length/diversity check without exposing its value. The identity OAuth client ID and secret are now present locally. The user-reported real login indicates that Google accepted the configured callback; the exact Google Cloud settings were not inspected independently.
 - Agent instructions use an application-level 8,000-character cap and a 32 KB JSON body limit so valid non-ASCII instructions fit; the existing PostgreSQL `text` column remains unchanged. Agent SQL always uses the workspace ID from the verified server-side session. Later tool execution must reload current agent permissions so editing or revoking a switch takes effect immediately.
+- The agent form keeps unsaved values in React state. Redux holds only the current workspace's saved agent list and request status; it clears on logout or session change and ignores late responses from older requests. Tool write switches describe actions that still require human approval, and document search still requires explicit document assignment.
 
 ## Next proposed batch
 
-Propose the frontend agent API client, Redux state, listing page, creation/edit form, and five permission switches. Do not begin implementation without a separately approved batch. Apply future SQL migrations only after separate explicit approval.
+Propose independent Gmail and Google Calendar account connections, including separate OAuth credentials, status, and revocation behavior, for review before implementation. Apply future SQL migrations only after separate explicit approval.
