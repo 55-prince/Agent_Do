@@ -223,10 +223,13 @@ input[type='checkbox'] { accent-color: #63dce6; }
   .workspace-content:has(.chat-view) { padding: 12px 12px 8px; }
   .chat-view { height: calc(100dvh - 88px); min-height: 360px; }
   .mobile-menu { display: inline-grid; place-items: center; width: 37px; height: 37px; border: 1px solid #3e4954; border-radius: 9px; color: white; background: #27313b; }
-  .landing__hero { grid-template-columns: 1fr; gap: 25px; padding-top: 25px; }
+  .landing__hero { grid-template-columns: minmax(0, 1fr); gap: 25px; padding-top: 25px; }
+  .landing__hero > * { min-width: 0; }
   .landing__preview { max-width: 520px; }
 }
 @media (max-width: 540px) {
+  .landing__headline { font-size: clamp(34px, 9vw, 42px); }
+  .landing__preview-inner { padding: 16px; }
   .feature-grid { grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 30px; }
   .feature-card { min-height: 138px; padding: 13px; }
   .feature-card__icon { margin-bottom: 14px; }

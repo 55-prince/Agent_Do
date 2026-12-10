@@ -22,7 +22,30 @@ const modelKeys = {
   openrouter: 'OPENROUTER_CHAT_MODEL',
 };
 
-// Select only reviewed free models and configured provider credentials.
+const maxKeysPerProvider = 5;
+
+// Collect primary and backup free API keys for one provider without duplicates.
+function configuredKeysForProvider(env, keyPrefix) {
+  const candidates = [env[keyPrefix]];
+  for (let slot = 2; slot <= maxKeysPerProvider; slot += 1) {
+    candidates.push(env[`${keyPrefix}_${slot}`]);
+  }
+  const extraList = env[`${keyPrefix}S`];
+  if (typeof extraList === 'string' && extraList.trim()) {
+    candidates.push(...extraList.split(','));
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const raw of candidates) {
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(key);
+  }
+  return unique.slice(0, maxKeysPerProvider);
+}
+
+// Select only reviewed free models and configured primary/backup provider credentials.
 export function configuredAiProviders(env = process.env) {
   if (env.AI_ALLOW_PAID_USAGE === 'true') {
     throw new Error('Paid AI usage is not approved.');
@@ -38,8 +61,8 @@ export function configuredAiProviders(env = process.env) {
   }
 
   return order.flatMap((name) => {
-    const key = env[providerKeys[name]];
-    if (!key) return [];
+    const keys = configuredKeysForProvider(env, providerKeys[name]);
+    if (!keys.length) return [];
 
     const requestedModel = env[modelKeys[name]] || freeModels[name];
     const model = reviewedModels[name].has(requestedModel)
@@ -48,7 +71,13 @@ export function configuredAiProviders(env = process.env) {
       console.warn(`Unsupported ${name} model setting; using reviewed free default.`);
       warnedModels.add(name);
     }
-    return [{ name, model, key }];
+    return keys.map((key, index) => ({
+      name,
+      model,
+      key,
+      keyIndex: index + 1,
+      slotId: `${name}#${index + 1}`,
+    }));
   });
 }
 

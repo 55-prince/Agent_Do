@@ -1,4 +1,5 @@
 import { toolOAuthClient } from '../integrations/google/toolOAuthClient.js';
+import { retryTransientGoogle } from '../integrations/google/googleHttpsAgent.js';
 import {
   findUsableGoogleConnection,
   markGoogleConnectionForReconnect,
@@ -87,14 +88,16 @@ export async function prepareGoogleApiClient(
   let tokenInfo;
 
   try {
-    const result = await settings.client.refreshAccessToken();
+    const result = await retryTransientGoogle(() => settings.client.refreshAccessToken());
     credentials = result.credentials;
 
     if (!credentials.access_token || !Number.isFinite(credentials.expiry_date)) {
       throw new Error('Incomplete Google refresh response.');
     }
 
-    tokenInfo = await settings.client.getTokenInfo(credentials.access_token);
+    tokenInfo = await retryTransientGoogle(() =>
+      settings.client.getTokenInfo(credentials.access_token),
+    );
   } catch (error) {
     if (error.response?.data?.error === 'invalid_grant') {
       await markGoogleConnectionForReconnect(db, {
@@ -131,6 +134,22 @@ export async function prepareGoogleApiClient(
   });
 
   if (!saved) {
+    const latest = await findUsableGoogleConnection(db, workspaceId, service);
+    if (latest && latest.grant_version === connection.grant_version &&
+        latest.sealed_access_token &&
+        (latest.expires_at?.getTime() ?? 0) > Date.now() + refreshBeforeExpiryMs) {
+      try {
+        const latestToken = openValue(
+          latest.sealed_access_token,
+          env.OAUTH_TOKEN_ENCRYPTION_KEY,
+        );
+        const apiClient = toolOAuthClient(service, env).client;
+        apiClient.setCredentials({ access_token: latestToken });
+        return { client: apiClient, grantVersion: latest.grant_version };
+      } catch {
+        // Fall through to unavailable error if the concurrently refreshed token cannot open.
+      }
+    }
     throw new GoogleConnectionUnavailableError(
       'Google connection changed during refresh. Try again.',
     );

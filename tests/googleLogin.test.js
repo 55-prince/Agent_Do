@@ -7,6 +7,7 @@ import {
   LoginRejectedError,
 } from '../backend/src/services/googleLoginService.js';
 import { googleLoginController } from '../backend/src/controllers/googleLoginController.js';
+import { retryTransientGoogle } from '../backend/src/integrations/google/googleHttpsAgent.js';
 
 const testEnv = {
   APP_BASE_URL: 'http://localhost:3000',
@@ -261,4 +262,27 @@ test('googleLoginController callback redirects provider errors with safe reason 
 
   assert.ok(String(headers['Set-Cookie']).includes('Max-Age=0'));
   assert.equal(redirectedTo, '/?login=failed&reason=oauth_denied');
+});
+
+test('retryTransientGoogle retries once on cold socket error without retrying HTTP 4xx', async () => {
+  let transientAttempts = 0;
+  const recovered = await retryTransientGoogle(async () => {
+    transientAttempts += 1;
+    if (transientAttempts === 1) {
+      throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    }
+    return 'ok';
+  }, 5);
+  assert.equal(recovered, 'ok');
+  assert.equal(transientAttempts, 2);
+
+  let httpAttempts = 0;
+  await assert.rejects(
+    () => retryTransientGoogle(async () => {
+      httpAttempts += 1;
+      throw Object.assign(new Error('unauthorized'), { response: { status: 401 } });
+    }, 5),
+    /unauthorized/,
+  );
+  assert.equal(httpAttempts, 1);
 });

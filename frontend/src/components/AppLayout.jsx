@@ -96,8 +96,17 @@ export default function AppLayout() {
   useEffect(() => {
     if (!authenticated || !csrfToken) { setUsage(null); return undefined; }
     let active = true;
-    fetchUsage().then((result) => { if (active) setUsage(result); })
-      .catch(() => { if (active) setUsage(null); });
+    const loadUsage = async (attempt = 0) => {
+      try {
+        const result = await fetchUsage();
+        if (active) setUsage(result);
+      } catch {
+        if (active && attempt === 0) {
+          setTimeout(() => { if (active) void loadUsage(1); }, 500);
+        }
+      }
+    };
+    void loadUsage();
     return () => { active = false; };
   }, [authenticated, csrfToken, chats.sendStatus]);
 

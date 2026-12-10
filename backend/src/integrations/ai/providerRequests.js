@@ -4,9 +4,10 @@ import { readSse } from './readSse.js';
 
 export class ProviderError extends Error {
   // Describe a safe failure category without retaining prompt content.
-  constructor(kind, message) {
+  constructor(kind, message, status = null) {
     super(message);
     this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -17,6 +18,7 @@ function checkResponse(response) {
   throw new ProviderError(
     temporary ? 'temporary' : 'unavailable',
     `AI provider returned HTTP ${response.status}.`,
+    response.status,
   );
 }
 

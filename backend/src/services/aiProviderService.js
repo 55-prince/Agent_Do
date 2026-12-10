@@ -8,13 +8,61 @@ import {
 
 const cooldownUntil = new Map();
 
+// Identify a specific provider + key slot for per-key cooldown tracking.
+function slotKey(provider) {
+  return provider.slotId ?? provider.name;
+}
+
+// Check if another eligible backup key or provider is currently ready to try.
+function hasAlternateSlot(providers, currentIndex, now = Date.now()) {
+  for (let index = currentIndex + 1; index < providers.length; index += 1) {
+    if (!(cooldownUntil.get(slotKey(providers[index])) > now)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Find the next ready slot belonging to a different provider when formatting fails.
+function nextDifferentProviderIndex(providers, currentIndex, now = Date.now()) {
+  const currentName = providers[currentIndex]?.name;
+  for (let index = currentIndex + 1; index < providers.length; index += 1) {
+    if (providers[index].name !== currentName &&
+      !(cooldownUntil.get(slotKey(providers[index])) > now)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+// Reset module-level provider slot cooldowns (used by automated tests).
+export function resetProviderCooldowns() {
+  cooldownUntil.clear();
+}
+
+// Record a safe failure warning without exposing keys or prompt content.
+function logProviderFailure(provider, kind, error) {
+  console.warn('AI provider request failed.', {
+    provider: provider.name,
+    slot: slotKey(provider),
+    kind,
+    status: error?.status ?? null,
+    reason: error instanceof ProviderError ? error.message : undefined,
+  });
+}
+
+// Decide whether to retry the same slot or fail over immediately to a backup slot.
+function shouldRetrySameSlot({ error, kind, attempt, attempts, hasBackup }) {
+  if (kind !== 'temporary' || attempt >= attempts - 1) return false;
+  // Switch directly to a healthy backup key/provider when rate-limited (HTTP 429).
+  if (error?.status === 429 && hasBackup) return false;
+  return true;
+}
+
 // Reject private and unknown content unless a specific provider policy was verified.
 function providerEligible(provider, dataClass, env) {
   if (dataClass === 'fictional') return true;
   if (dataClass !== 'private') return false;
-
-  // Free Gemini may train on prompts; the OpenRouter free router can change providers.
-  if (provider.name !== 'groq') return false;
 
   let policies;
   try {
@@ -23,9 +71,10 @@ function providerEligible(provider, dataClass, env) {
     return false;
   }
 
-  return policies.groq?.verified === true &&
-    policies.groq?.allowPrivate === true &&
-    policies.groq?.model === provider.model;
+  const policy = policies[provider.name];
+  return policy?.verified === true &&
+    policy?.allowPrivate === true &&
+    policy?.model === provider.model;
 }
 
 // Choose eligible configured providers without silently broadening privacy access.
@@ -72,7 +121,7 @@ async function retryDelay(attempt, signal) {
   await pause(200 * 2 ** attempt, undefined, { signal });
 }
 
-// Generate a validated complete response with bounded provider fallback.
+// Generate a validated complete response with bounded multi-key and provider fallback.
 export async function generateAi(input, env = process.env) {
   if (input.signal?.aborted) {
     throw new ProviderError('cancelled', 'AI request cancelled.');
@@ -81,8 +130,10 @@ export async function generateAi(input, env = process.env) {
   const limits = aiRequestLimits(env);
   let lastFailure;
 
-  for (const provider of providers) {
-    if (cooldownUntil.get(provider.name) > Date.now()) continue;
+  for (let index = 0; index < providers.length; index += 1) {
+    const provider = providers[index];
+    const slot = slotKey(provider);
+    if (cooldownUntil.get(slot) > Date.now()) continue;
 
     const attempts = input.externalActionStarted ? 1 : limits.retries + 1;
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -94,17 +145,24 @@ export async function generateAi(input, env = process.env) {
         );
       } catch (error) {
         const kind = failureKind(error, input.signal);
-        console.warn('AI provider request failed.', {
-          provider: provider.name, kind,
-          reason: error instanceof ProviderError ? error.message : undefined,
-        });
+        logProviderFailure(provider, kind, error);
         if (kind === 'cancelled') throw new ProviderError('cancelled', 'AI request cancelled.');
-        if (['safety', 'truncated', 'invalid', 'privacy', 'unsupported'].includes(kind)) {
+        if (['safety', 'truncated', 'privacy', 'unsupported'].includes(kind)) {
           throw error;
+        }
+        if (kind === 'invalid') {
+          const nextIndex = input.externalActionStarted
+            ? -1
+            : nextDifferentProviderIndex(providers, index);
+          if (nextIndex === -1) throw error;
+          lastFailure = error;
+          index = nextIndex - 1;
+          break;
         }
 
         lastFailure = error;
-        if (kind === 'temporary' && attempt < attempts - 1) {
+        const hasBackup = hasAlternateSlot(providers, index);
+        if (shouldRetrySameSlot({ error, kind, attempt, attempts, hasBackup })) {
           try {
             await retryDelay(attempt, input.signal);
           } catch {
@@ -112,7 +170,7 @@ export async function generateAi(input, env = process.env) {
           }
           continue;
         }
-        cooldownUntil.set(provider.name, Date.now() + limits.cooldownMs);
+        cooldownUntil.set(slot, Date.now() + limits.cooldownMs);
         break;
       }
     }
@@ -124,7 +182,7 @@ export async function generateAi(input, env = process.env) {
     : 'Eligible AI providers are cooling down.');
 }
 
-// Stream text, falling back only before the first visible text chunk.
+// Stream text, falling back across keys/providers only before visible text arrives.
 export async function* streamAi(input, env = process.env) {
   if (input.signal?.aborted) {
     throw new ProviderError('cancelled', 'AI request cancelled.');
@@ -137,8 +195,10 @@ export async function* streamAi(input, env = process.env) {
   const limits = aiRequestLimits(env);
   let lastFailure;
 
-  for (const provider of providers) {
-    if (cooldownUntil.get(provider.name) > Date.now()) continue;
+  for (let index = 0; index < providers.length; index += 1) {
+    const provider = providers[index];
+    const slot = slotKey(provider);
+    if (cooldownUntil.get(slot) > Date.now()) continue;
     const attempts = input.externalActionStarted ? 1 : limits.retries + 1;
 
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -156,14 +216,23 @@ export async function* streamAi(input, env = process.env) {
         return;
       } catch (error) {
         const kind = failureKind(error, input.signal);
+        logProviderFailure(provider, kind, error);
         if (kind === 'cancelled') throw new ProviderError('cancelled', 'AI request cancelled.');
         if (visible || input.externalActionStarted ||
-          ['safety', 'truncated', 'invalid', 'privacy', 'unsupported'].includes(kind)) {
+          ['safety', 'truncated', 'privacy', 'unsupported'].includes(kind)) {
           throw error;
+        }
+        if (kind === 'invalid') {
+          const nextIndex = nextDifferentProviderIndex(providers, index);
+          if (nextIndex === -1) throw error;
+          lastFailure = error;
+          index = nextIndex - 1;
+          break;
         }
 
         lastFailure = error;
-        if (kind === 'temporary' && attempt < attempts - 1) {
+        const hasBackup = hasAlternateSlot(providers, index);
+        if (shouldRetrySameSlot({ error, kind, attempt, attempts, hasBackup })) {
           try {
             await retryDelay(attempt, input.signal);
           } catch {
@@ -171,7 +240,7 @@ export async function* streamAi(input, env = process.env) {
           }
           continue;
         }
-        cooldownUntil.set(provider.name, Date.now() + limits.cooldownMs);
+        cooldownUntil.set(slot, Date.now() + limits.cooldownMs);
         break;
       }
     }

@@ -49,6 +49,6 @@ export const toolDefinitions = {
   document_search: {
     description: 'Search only documents assigned to this agent; cite returned page or section markers.',
     permission: 'document_search',
-    parameters: z.object({ query: z.string().trim().min(2).max(200) }),
+    parameters: z.object({ query: z.string().trim().min(1).max(200) }),
   },
 };

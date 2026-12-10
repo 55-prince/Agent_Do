@@ -187,6 +187,20 @@ export async function findDocumentFile(db, workspaceId, documentId) {
   return result.rows[0] ?? null;
 }
 
+const overviewTerms = new Set([
+  'all', 'assign', 'assigned', 'content', 'contents', 'doc', 'docs',
+  'document', 'documents', 'everything', 'file', 'files', 'overview',
+  'read', 'summarize', 'summary',
+]);
+
+// Allow wildcard or summary-only queries to inspect leading assigned chunks safely.
+function isOverviewQuery(query, terms) {
+  const trimmed = String(query ?? '').trim();
+  if (!trimmed) return false;
+  if (trimmed === '*') return true;
+  return terms.length > 0 && terms.every((term) => overviewTerms.has(term));
+}
+
 // Retrieve only chunks still assigned to this agent and owned by its workspace.
 export async function searchDocumentChunks(db, workspaceId, agentId, query, embedding) {
   const base = `FROM agentdo.document_chunks dc
@@ -211,16 +225,24 @@ export async function searchDocumentChunks(db, workspaceId, agentId, query, embe
     if (vector.rows.length) return vector.rows;
   }
   const terms = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.slice(0, 12) ?? [];
-  if (!terms.length) return [];
-  const searchQuery = terms.join(' | ');
-  const text = await db.query(
+  if (terms.length) {
+    const searchQuery = terms.join(' | ');
+    const text = await db.query(
+      `SELECT ${columns} ${base}
+         AND dc.search_vector @@ to_tsquery('simple', $3)
+       ORDER BY ts_rank(dc.search_vector, to_tsquery('simple', $3)) DESC,
+         d.created_at DESC LIMIT 5`,
+      [workspaceId, agentId, searchQuery],
+    );
+    if (text.rows.length) return text.rows;
+  }
+  if (!isOverviewQuery(query, terms)) return [];
+  const overview = await db.query(
     `SELECT ${columns} ${base}
-       AND dc.search_vector @@ to_tsquery('simple', $3)
-     ORDER BY ts_rank(dc.search_vector, to_tsquery('simple', $3)) DESC,
-       d.created_at DESC LIMIT 5`,
-    [workspaceId, agentId, searchQuery],
+     ORDER BY d.created_at DESC, dc.ordinal ASC LIMIT 5`,
+    [workspaceId, agentId],
   );
-  return text.rows;
+  return overview.rows;
 }
 
 // Recheck saved chunk IDs before any retrieved text reaches a later model step.

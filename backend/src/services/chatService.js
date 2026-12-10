@@ -126,7 +126,7 @@ export async function* runChat(db, auth, chatId, requestId, content, signal) {
         const result = await graph.invoke(
           { messages, iteration: 0, toolCount: 0, answer: '', dataClass,
             sources: [], mode: auth.mode, actionProposed: false },
-          { recursionLimit: 12 },
+          { recursionLimit: 14 },
         );
         retrievedCitations = result.messages
           .filter((message) => message.role === 'tool' && message.name === 'document_search')

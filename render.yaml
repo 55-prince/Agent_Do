@@ -5,7 +5,6 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
-    maxShutdownDelaySeconds: 15
     envVars:
       - key: NODE_ENV
         value: production

@@ -1,4 +1,6 @@
-const timeout = Number(process.env.GOOGLE_REQUEST_TIMEOUT_MS ?? 15000);
+import { googleRequestTimeoutMs, retryTransientGoogle } from './googleHttpsAgent.js';
+
+const timeout = googleRequestTimeoutMs();
 
 // Decode a plain-text Gmail part without retaining attachments or HTML.
 function plainText(part) {
@@ -20,19 +22,19 @@ function checkWindow(from, to) {
 
 // Search a bounded set of Gmail messages.
 export async function searchEmails(client, { query }) {
-  const response = await client.request({
+  const response = await retryTransientGoogle(() => client.request({
     url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages',
     params: { q: query, maxResults: 5 }, timeout,
-  });
+  }));
   return (response.data.messages ?? []).slice(0, 5).map(({ id, threadId }) => ({ id, threadId }));
 }
 
 // Read one message and return only selected metadata and bounded plain text.
 export async function getEmail(client, { id }) {
-  const response = await client.request({
+  const response = await retryTransientGoogle(() => client.request({
     url: `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}`,
     params: { format: 'full' }, timeout,
-  });
+  }));
   const message = response.data;
   const headers = Object.fromEntries((message.payload?.headers ?? [])
     .filter(({ name }) => ['from', 'to', 'subject', 'date'].includes(name.toLowerCase()))
@@ -48,11 +50,11 @@ export async function getEmail(client, { id }) {
 // Read a bounded Calendar event list.
 export async function getCalendarEvents(client, { from, to }) {
   checkWindow(from, to);
-  const response = await client.request({
+  const response = await retryTransientGoogle(() => client.request({
     url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events',
     params: { timeMin: from, timeMax: to, singleEvents: true,
       orderBy: 'startTime', maxResults: 30 }, timeout,
-  });
+  }));
   return (response.data.items ?? []).slice(0, 30).map((event) => ({
     id: event.id, title: (event.summary ?? '').slice(0, 200),
     start: event.start, end: event.end, status: event.status,
@@ -62,10 +64,10 @@ export async function getCalendarEvents(client, { from, to }) {
 // Ask Google's FreeBusy endpoint for unavailable intervals.
 export async function getCalendarAvailability(client, { from, to }) {
   checkWindow(from, to);
-  const response = await client.request({
+  const response = await retryTransientGoogle(() => client.request({
     url: 'https://www.googleapis.com/calendar/v3/freeBusy',
     method: 'POST', data: { timeMin: from, timeMax: to, items: [{ id: 'primary' }] },
     timeout,
-  });
+  }));
   return (response.data.calendars?.primary?.busy ?? []).slice(0, 100);
 }

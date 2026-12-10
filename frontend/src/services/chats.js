@@ -1,6 +1,21 @@
+// Detect browser fetch or SSE transport drops distinct from explicit aborts.
+function isConnectionError(error) {
+  if (!error || error.name === 'AbortError') return false;
+  return error instanceof TypeError ||
+    /network error|failed to fetch|load failed|networkerror/i.test(error.message ?? '');
+}
+
 // Send one authenticated chat request and explain a failed HTTP response.
 async function chatRequest(path, options = {}) {
-  const response = await fetch(`/api/chats${path}`, { credentials: 'same-origin', ...options });
+  let response;
+  try {
+    response = await fetch(`/api/chats${path}`, { credentials: 'same-origin', ...options });
+  } catch (error) {
+    if (isConnectionError(error)) {
+      throw new Error('Connection to the server was interrupted. Please try again.');
+    }
+    throw error;
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const error = new Error(body?.message ?? 'Chat request failed.');
@@ -118,6 +133,9 @@ export async function* sendChatMessage(id, content, csrfToken, signal, idleTimeo
   } catch (error) {
     if (timedOut) {
       throw new Error('The server stopped responding. Please try again.');
+    }
+    if (isConnectionError(error)) {
+      throw new Error('Connection to the server was interrupted. Please try again.');
     }
     throw error;
   } finally {

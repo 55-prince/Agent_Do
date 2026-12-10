@@ -25,6 +25,8 @@ import {
 } from '../backend/src/repositories/chatsRepository.js';
 import { chatsController } from '../backend/src/controllers/chatsController.js';
 import { sessionController } from '../backend/src/controllers/sessionController.js';
+import { createAgentGraph } from '../backend/src/services/agentGraph.js';
+import { resetProviderCooldowns } from '../backend/src/services/aiProviderService.js';
 
 test('formatChatTitle creates concise readable labels from user prompts', () => {
   assert.equal(formatChatTitle('   '), 'New conversation');
@@ -395,4 +397,109 @@ test('sessionController and auth/chats slices keep user identity and chat rename
   chatState = chatsReducer(chatState, removeChat.fulfilled('c-1', 'req-d', 'c-1'));
   assert.equal(chatState.items.length, 0);
   assert.equal(chatState.active, null);
+});
+
+test('sendChatMessage normalizes dropped stream network errors clearly', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const encoder = new TextEncoder();
+  globalThis.fetch = async () => ({
+    ok: true,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"started"}\n\n'));
+        controller.error(new TypeError('network error'));
+      },
+    }),
+  });
+
+  await assert.rejects(
+    async () => {
+      for await (const _event of sendChatMessage('c1', 'hi', 'csrf')) {
+        // stream fails mid-response
+      }
+    },
+    /Connection to the server was interrupted/i,
+  );
+});
+
+test('createAgentGraph stops cleanly at iteration limit instead of throwing', async (t) => {
+  resetProviderCooldowns();
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    resetProviderCooldowns();
+  });
+
+  let modelCalls = 0;
+  globalThis.fetch = async () => {
+    modelCalls += 1;
+    return new Response(
+      JSON.stringify({
+        candidates: [{
+          finishReason: 'STOP',
+          content: { parts: [{ functionCall: { name: 'diagnostic_utc_time', args: {} } }] },
+        }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  let invocationSeq = 0;
+  const db = {
+    async query(sql) {
+      if (sql.includes('INSERT INTO agentdo.tool_invocations')) {
+        invocationSeq += 1;
+        return { rows: [{ id: `inv-${invocationSeq}` }] };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  };
+  const client = {
+    async callTool() {
+      return { isError: false, content: [{ type: 'text', text: '2026-12-10T12:00:00Z' }] };
+    },
+  };
+  const graph = createAgentGraph({
+    db,
+    workspaceId: 'ws-1',
+    agentId: 'agent-1',
+    runId: 'run-1',
+    client,
+    tools: [{ name: 'diagnostic_utc_time', description: 'UTC time', parameters: (await import('zod')).z.object({}) }],
+    signal: new AbortController().signal,
+  });
+
+  const prevEnv = {
+    AI_PRIMARY_PROVIDER: process.env.AI_PRIMARY_PROVIDER,
+    AI_FALLBACK_PROVIDERS: process.env.AI_FALLBACK_PROVIDERS,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_CHAT_MODEL: process.env.GEMINI_CHAT_MODEL,
+    AI_PROVIDER_DATA_POLICIES_JSON: process.env.AI_PROVIDER_DATA_POLICIES_JSON,
+  };
+  process.env.AI_PRIMARY_PROVIDER = 'gemini';
+  process.env.AI_FALLBACK_PROVIDERS = 'groq,openrouter';
+  process.env.GEMINI_API_KEY = 'gem-test';
+  process.env.GEMINI_CHAT_MODEL = 'gemini-3.5-flash-lite';
+  process.env.AI_PROVIDER_DATA_POLICIES_JSON = JSON.stringify({
+    gemini: { model: 'gemini-3.5-flash-lite', verified: true, allowPrivate: true },
+  });
+  t.after(() => {
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const result = await graph.invoke(
+    { messages: [{ role: 'user', content: 'loop' }], iteration: 0, toolCount: 0,
+      answer: '', dataClass: 'fictional', sources: [], mode: 'demo', actionProposed: false },
+    { recursionLimit: 14 },
+  );
+  assert.equal(modelCalls, 5);
+  assert.equal(result.iteration, 5);
+  assert.equal(result.toolCount, 5);
 });

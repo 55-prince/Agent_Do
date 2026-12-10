@@ -1,5 +1,5 @@
 import { OAuth2Client } from 'google-auth-library';
-import { googleHttpsAgent } from './googleHttpsAgent.js';
+import { googleHttpsAgent, googleRequestTimeoutMs } from './googleHttpsAgent.js';
 
 const toolSettings = {
   gmail: {
@@ -64,7 +64,10 @@ export function toolOAuthClient(service, env = process.env) {
       clientId,
       clientSecret,
       redirectUri,
-      transporterOptions: { agent: googleHttpsAgent },
+      transporterOptions: {
+        agent: googleHttpsAgent,
+        timeout: googleRequestTimeoutMs(env),
+      },
     }),
     clientId,
     redirectUri,

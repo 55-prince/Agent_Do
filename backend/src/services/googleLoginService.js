@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
-import { googleHttpsAgent } from '../integrations/google/googleHttpsAgent.js';
+import {
+  googleHttpsAgent,
+  retryTransientGoogle,
+} from '../integrations/google/googleHttpsAgent.js';
 import {
   createOAuthAttempt,
   consumeOAuthAttempt,
@@ -14,16 +17,6 @@ import { openValue, sealValue } from '../utils/sealedValue.js';
 
 const attemptLifetimeMs = 10 * 60 * 1000;
 const randomValuePattern = /^[A-Za-z0-9_-]{43}$/;
-const transientNetworkCodes = new Set([
-  'ECONNRESET',
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'EAI_AGAIN',
-  'ENOTFOUND',
-  'EPIPE',
-  'TimeoutError',
-  'UND_ERR_CONNECT_TIMEOUT',
-]);
 // Shared HTTPS transport settings for Google OAuth requests.
 const oauthHttpsAgent = googleHttpsAgent;
 
@@ -32,15 +25,6 @@ export class LoginRejectedError extends Error {
     super(message);
     this.reason = reason;
   }
-}
-
-// Detect pre-response transport errors that are safe to retry once.
-function isTransientTransportError(error) {
-  if (!error || error.response || error.status) {
-    return false;
-  }
-  const code = error.code ?? error.cause?.code ?? null;
-  return Boolean(code && transientNetworkCodes.has(code));
 }
 
 // Record a non-PII diagnostic warning when Google sign-in is rejected.
@@ -62,17 +46,8 @@ function logRejectedLogin(reason, error) {
 
 // Exchange an authorization code for an ID token, retrying once on a cold transport error.
 async function exchangeCodeForIdToken(client, params) {
-  try {
-    const response = await client.getToken(params);
-    return response.tokens.id_token;
-  } catch (firstError) {
-    if (!isTransientTransportError(firstError)) {
-      throw firstError;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const retryResponse = await client.getToken(params);
-    return retryResponse.tokens.id_token;
-  }
+  const response = await retryTransientGoogle(() => client.getToken(params));
+  return response.tokens.id_token;
 }
 
 // Hash a one-time OAuth value before matching it in the database.

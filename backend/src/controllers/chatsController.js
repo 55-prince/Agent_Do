@@ -91,26 +91,26 @@ export function chatsController(getDatabase) {
         'X-Accel-Buffering': 'no',
       });
       response.flushHeaders();
+      const canWrite = () =>
+        !cancellation.signal.aborted && !response.writableEnded && !response.destroyed;
       const heartbeat = setInterval(() => {
-        if (!cancellation.signal.aborted && !response.writableEnded) {
-          response.write(': keepalive\n\n');
-        }
+        if (canWrite()) response.write(': keepalive\n\n');
       }, 10_000);
       try {
         for await (const event of runChat(
           getDatabase(), request.auth, id.data,
           input.data.requestId, input.data.content, cancellation.signal,
         )) {
-          if (cancellation.signal.aborted) break;
+          if (!canWrite()) break;
           response.write(`data: ${JSON.stringify(event)}\n\n`);
         }
       } catch {
-        if (!cancellation.signal.aborted) {
+        if (canWrite()) {
           response.write('data: {"type":"error","message":"Chat request failed."}\n\n');
         }
       } finally {
         clearInterval(heartbeat);
-        response.end();
+        if (!response.writableEnded) response.end();
       }
     },
   };

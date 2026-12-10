@@ -31,7 +31,10 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
   historySources = [], signal }) {
   // Ask the provider to answer or request one of the discovered tools.
   async function reason(state) {
-    if (signal.aborted || state.iteration >= 5) throw new Error('Agent iteration limit reached.');
+    if (signal.aborted) throw new Error('Chat was cancelled.');
+    if (state.iteration >= 5) {
+      return { answer: '', reply: { text: '', toolCalls: [] } };
+    }
     if (!await sourcesAllowed(db, workspaceId, agentId, historySources)) {
       throw new Error('Conversation source access changed.');
     }
@@ -73,18 +76,21 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
 
   // Invoke allowed tools through MCP and append their results for the next model step.
   async function invoke(state) {
-    if (signal.aborted || state.toolCount + state.reply.toolCalls.length > 10) {
+    if (signal.aborted) throw new Error('Chat was cancelled.');
+    const remainingTools = 10 - state.toolCount;
+    if (remainingTools <= 0) {
+      if (state.toolCount > 0) return { toolCount: state.toolCount, answer: '' };
       throw new Error('Agent tool limit reached.');
     }
     const replies = [];
-    const calls = state.reply.toolCalls;
-    const calendarProposal = calls.find((call) => call.name === 'calendar_propose_create');
-    const orderedCalls = calendarProposal
-      ? [calendarProposal, ...calls.filter((call) => call !== calendarProposal)]
-      : calls;
+    const rawCalls = state.reply.toolCalls;
+    const calendarProposal = rawCalls.find((call) => call.name === 'calendar_propose_create');
+    const orderedCalls = (calendarProposal
+      ? [calendarProposal, ...rawCalls.filter((call) => call !== calendarProposal)]
+      : rawCalls).slice(0, remainingTools);
     let proposalSaved = state.actionProposed;
-    for (const call of orderedCalls) {
-      const index = calls.indexOf(call);
+    for (let index = 0; index < orderedCalls.length; index += 1) {
+      const call = orderedCalls[index];
       if (signal.aborted) throw new Error('Chat was cancelled.');
       const id = await reserveToolCall(db, workspaceId, runId, state.iteration, index, call);
       if (!id) throw new Error('Tool call was already reserved.');
@@ -145,7 +151,7 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
       actionProposed: proposalSaved,
       messages: [
         ...state.messages,
-        { role: 'assistant', content: state.reply.text, toolCalls: state.reply.toolCalls,
+        { role: 'assistant', content: state.reply.text, toolCalls: orderedCalls,
           providerMetadata: state.reply.providerMetadata },
         ...replies,
       ],
@@ -157,6 +163,7 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
     .addNode('invoke', invoke)
     .addEdge(START, 'reason')
     .addConditionalEdges('reason', (state) => state.reply.toolCalls.length ? 'invoke' : END)
-    .addEdge('invoke', 'reason')
+    .addConditionalEdges('invoke', (state) =>
+      state.iteration >= 5 || state.toolCount >= 10 ? END : 'reason')
     .compile();
 }

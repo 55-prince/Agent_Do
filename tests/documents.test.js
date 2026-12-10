@@ -5,6 +5,7 @@ import { embeddingAllowed } from '../backend/src/integrations/ai/geminiEmbedding
 import { embedText } from '../backend/src/integrations/ai/geminiEmbeddings.js';
 import { numberDocumentCitations } from '../backend/src/services/documentCitations.js';
 import { registerDocumentTool } from '../backend/src/mcp/documentTool.js';
+import { toolDefinitions } from '../backend/src/mcp/toolDefinitions.js';
 import {
   authorizedChunkIds, markDocumentDeleting, searchDocumentChunks,
 } from '../backend/src/repositories/documentsRepository.js';
@@ -145,4 +146,30 @@ test('MCP document search rechecks permission and returns scoped citations', asy
   registerDocumentTool(server, db, context, async () => ({ document_search: false }),
     { document_search: true });
   assert.equal((await handler({ query: 'renewal' })).isError, true);
+});
+
+test('document search supports wildcard and overview queries without loosening specific misses', async () => {
+  assert.equal(toolDefinitions.document_search.parameters.safeParse({ query: '*' }).success, true);
+
+  const calls = [];
+  const sampleRow = { id: 'chunk-1', documentId: 'doc-1', filename: 'notes.pdf',
+    page: 1, heading: null, content: 'Power systems notes.', skippedPages: [], demoFictional: false };
+  const db = { async query(sql, values) {
+    calls.push({ sql, values });
+    if (sql.includes('ORDER BY d.created_at DESC, dc.ordinal ASC')) {
+      return { rows: [sampleRow] };
+    }
+    return { rows: [] };
+  } };
+
+  const wildcard = await searchDocumentChunks(db, 'owner', 'agent', '*', null);
+  assert.equal(wildcard.length, 1);
+  assert.match(calls[0].sql, /dc\.workspace_id = \$1/);
+  assert.match(calls[0].sql, /ad\.agent_id = \$2/);
+
+  const summary = await searchDocumentChunks(db, 'owner', 'agent', 'Summarize assigned documents', null);
+  assert.equal(summary.length, 1);
+
+  const specificMiss = await searchDocumentChunks(db, 'owner', 'agent', 'quarterly salary bonus', null);
+  assert.deepEqual(specificMiss, []);
 });

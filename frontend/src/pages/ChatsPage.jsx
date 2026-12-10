@@ -71,10 +71,28 @@ export default function ChatsPage() {
   useEffect(() => {
     const chatId = chats.active?.id;
     let cancelled = false;
-    if (!chatId || !csrfToken) { setActions([]); return undefined; }
-    fetchActions(chatId)
-      .then((items) => { if (!cancelled) setActions(items); })
-      .catch(() => { if (!cancelled) setActionError('Could not load approval cards.'); });
+    if (!chatId || !csrfToken) {
+      setActions([]);
+      setActionError(null);
+      return undefined;
+    }
+    const loadActions = async (attempt = 0) => {
+      try {
+        const items = await fetchActions(chatId);
+        if (!cancelled) {
+          setActions(items);
+          setActionError(null);
+        }
+      } catch {
+        if (cancelled) return;
+        if (attempt === 0) {
+          setTimeout(() => { if (!cancelled) void loadActions(1); }, 400);
+          return;
+        }
+        setActionError('Could not load approval cards.');
+      }
+    };
+    void loadActions();
     return () => { cancelled = true; };
   }, [chats.active?.id, chats.messages.length, chats.sendStatus, csrfToken]);
 
