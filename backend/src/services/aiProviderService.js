@@ -94,6 +94,10 @@ export async function generateAi(input, env = process.env) {
         );
       } catch (error) {
         const kind = failureKind(error, input.signal);
+        console.warn('AI provider request failed.', {
+          provider: provider.name, kind,
+          reason: error instanceof ProviderError ? error.message : undefined,
+        });
         if (kind === 'cancelled') throw new ProviderError('cancelled', 'AI request cancelled.');
         if (['safety', 'truncated', 'invalid', 'privacy', 'unsupported'].includes(kind)) {
           throw error;

@@ -21,6 +21,7 @@ export function createSessionRoutes(getDatabase) {
   });
 
   router.get('/', authenticate, controller.current);
+  router.get('/usage', authenticate, controller.usage);
   router.post(
     '/logout',
     requireTrustedOrigin,

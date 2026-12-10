@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { googleLoginController } from '../controllers/googleLoginController.js';
+import { limitOAuthStarts } from '../middleware/oauthRateLimit.js';
 
 export function createGoogleLoginRoutes(getDatabase) {
   const router = Router();
@@ -12,7 +13,7 @@ export function createGoogleLoginRoutes(getDatabase) {
     next();
   });
 
-  router.get('/', controller.start);
+  router.get('/', limitOAuthStarts(getDatabase), controller.start);
   router.get('/callback', controller.callback);
 
   return router;

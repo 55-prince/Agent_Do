@@ -16,9 +16,11 @@ export async function createSession(
 export async function findActiveSessionByTokenHash(db, tokenHash) {
   const result = await db.query(
     `SELECT s.id, s.workspace_id, s.csrf_token, s.expires_at,
-            w.mode, w.user_id, w.policy_version
+            w.mode, w.user_id, w.policy_version,
+            u.name AS user_name, u.email AS user_email
      FROM agentdo.sessions AS s
      JOIN agentdo.workspaces AS w ON w.id = s.workspace_id
+     LEFT JOIN agentdo.users AS u ON u.id = w.user_id
      WHERE s.token_hash = $1
        AND s.revoked_at IS NULL
        AND s.expires_at > now()

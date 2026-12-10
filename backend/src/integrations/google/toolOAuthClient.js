@@ -1,4 +1,5 @@
 import { OAuth2Client } from 'google-auth-library';
+import { googleHttpsAgent } from './googleHttpsAgent.js';
 
 const toolSettings = {
   gmail: {
@@ -59,7 +60,12 @@ export function toolOAuthClient(service, env = process.env) {
   ).toString();
 
   return {
-    client: new OAuth2Client(clientId, clientSecret, redirectUri),
+    client: new OAuth2Client({
+      clientId,
+      clientSecret,
+      redirectUri,
+      transporterOptions: { agent: googleHttpsAgent },
+    }),
     clientId,
     redirectUri,
     apiScopes: settings.apiScopes,

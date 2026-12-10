@@ -14,6 +14,9 @@ const agentInput = z.strictObject({
   calendarRead: z.boolean(),
   calendarCreate: z.boolean(),
   documentSearch: z.boolean(),
+  documentIds: z.array(z.uuid()).max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'Duplicate document IDs.')
+    .default([]),
 });
 
 const agentId = z.uuid();
@@ -64,11 +67,15 @@ export function agentsController(getDatabase) {
         return;
       }
 
-      const agent = await createAgent(
-        getDatabase(),
-        request.auth.workspaceId,
-        input.data,
-      );
+      let agent;
+      try {
+        agent = await createAgent(getDatabase(), request.auth.workspaceId, input.data);
+      } catch (error) {
+        if (error.message === 'One or more documents are unavailable.') {
+          return response.status(400).json({ message: error.message });
+        }
+        throw error;
+      }
 
       response.status(201).json({ agent });
     },
@@ -87,12 +94,15 @@ export function agentsController(getDatabase) {
         return;
       }
 
-      const agent = await updateAgent(
-        getDatabase(),
-        request.auth.workspaceId,
-        id.data,
-        input.data,
-      );
+      let agent;
+      try {
+        agent = await updateAgent(getDatabase(), request.auth.workspaceId, id.data, input.data);
+      } catch (error) {
+        if (error.message === 'One or more documents are unavailable.') {
+          return response.status(400).json({ message: error.message });
+        }
+        throw error;
+      }
 
       if (!agent) {
         response.status(404).json({ message: 'Agent not found.' });

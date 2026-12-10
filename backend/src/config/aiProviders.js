@@ -1,8 +1,14 @@
 const freeModels = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
   groq: 'openai/gpt-oss-20b',
   openrouter: 'openrouter/free',
 };
+const reviewedModels = {
+  gemini: new Set(['gemini-3.5-flash-lite', 'gemini-3.5-flash']),
+  groq: new Set(['openai/gpt-oss-20b']),
+  openrouter: new Set(['openrouter/free']),
+};
+const warnedModels = new Set();
 
 const providerKeys = {
   gemini: 'GEMINI_API_KEY',
@@ -35,11 +41,13 @@ export function configuredAiProviders(env = process.env) {
     const key = env[providerKeys[name]];
     if (!key) return [];
 
-    const model = env[modelKeys[name]] || freeModels[name];
-    if (model !== freeModels[name]) {
-      throw new Error(`Unreviewed or potentially paid ${name} model.`);
+    const requestedModel = env[modelKeys[name]] || freeModels[name];
+    const model = reviewedModels[name].has(requestedModel)
+      ? requestedModel : freeModels[name];
+    if (model !== requestedModel && !warnedModels.has(name)) {
+      console.warn(`Unsupported ${name} model setting; using reviewed free default.`);
+      warnedModels.add(name);
     }
-
     return [{ name, model, key }];
   });
 }

@@ -5,6 +5,7 @@ import {
   requireSession,
   requireTrustedOrigin,
 } from '../middleware/authentication.js';
+import { limitOAuthStarts } from '../middleware/oauthRateLimit.js';
 
 // Mount guarded authorization routes for the two supported Google tools.
 export function createToolOAuthRoutes(getDatabase) {
@@ -35,6 +36,7 @@ export function createToolOAuthRoutes(getDatabase) {
     requireTrustedOrigin,
     authenticate,
     requireCsrf,
+    limitOAuthStarts(getDatabase),
     controller.start,
   );
 

@@ -18,14 +18,55 @@ export async function verifyGoogleLoginIdToken(
   const client = new OAuth2Client(clientId);
   let claims;
 
-  try {
+  // Map JWT verification errors to safe non-PII diagnostic codes.
+  const classifyVerificationError = (error) => {
+    const message = String(error?.message ?? '');
+    if (message.startsWith('Failed to retrieve verification certificates')) {
+      return 'CERTS_FETCH_FAILED';
+    }
+    if (message.startsWith('Token used too early')) {
+      return 'TOKEN_TOO_EARLY';
+    }
+    if (message.startsWith('Token used too late')) {
+      return 'TOKEN_EXPIRED';
+    }
+    if (message.startsWith('Invalid token signature')) {
+      return 'SIGNATURE_INVALID';
+    }
+    if (message.startsWith('Invalid issuer')) {
+      return 'ISSUER_MISMATCH';
+    }
+    if (message.startsWith('Wrong recipient')) {
+      return 'AUDIENCE_MISMATCH';
+    }
+    return error?.code ?? error?.cause?.code ?? 'TOKEN_VERIFY_FAILED';
+  };
+
+  const verifyOnce = async () => {
     const ticket = await client.verifyIdToken({
       idToken,
       audience: clientId,
     });
-    claims = ticket.getPayload();
-  } catch {
-    throw new Error('Google login identity verification failed.');
+    return ticket.getPayload();
+  };
+
+  try {
+    try {
+      claims = await verifyOnce();
+    } catch (firstError) {
+      const code = classifyVerificationError(firstError);
+      if (code !== 'CERTS_FETCH_FAILED') {
+        throw firstError;
+      }
+      // Retry once when Google's JWK certificate fetch hits a transient network error.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      claims = await verifyOnce();
+    }
+  } catch (error) {
+    throw Object.assign(
+      new Error('Google login identity verification failed.'),
+      { code: classifyVerificationError(error) },
+    );
   }
 
   // The callback supplies the nonce from the consumed one-time OAuth attempt.
@@ -38,7 +79,21 @@ export async function verifyGoogleLoginIdToken(
     !claims.sub ||
     !claims.email
   ) {
-    throw new Error('Google login identity verification failed.');
+    const reasonCode = !claims
+      ? 'CLAIMS_MISSING'
+      : !allowedIssuers.has(claims.iss)
+        ? 'ISSUER_MISMATCH'
+        : claims.aud !== clientId
+          ? 'AUDIENCE_MISMATCH'
+          : claims.nonce !== expectedNonce
+            ? 'NONCE_MISMATCH'
+            : claims.email_verified !== true
+              ? 'EMAIL_UNVERIFIED'
+              : 'CLAIMS_MISSING';
+    throw Object.assign(
+      new Error('Google login identity verification failed.'),
+      { code: reasonCode },
+    );
   }
 
   return {

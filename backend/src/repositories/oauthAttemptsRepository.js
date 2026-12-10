@@ -3,6 +3,13 @@ export async function createOAuthAttempt(
   { stateHash, service, sessionId, browserHash, sealedVerifier, nonce, expiresAt },
 ) {
   await db.query(
+    `DELETE FROM agentdo.oauth_attempts
+     WHERE state_hash IN (
+       SELECT state_hash FROM agentdo.oauth_attempts
+       WHERE expires_at < now() ORDER BY expires_at LIMIT 100
+     )`,
+  );
+  await db.query(
     `INSERT INTO agentdo.oauth_attempts
        (state_hash, service, session_id, browser_hash,
         sealed_verifier, nonce, expires_at)

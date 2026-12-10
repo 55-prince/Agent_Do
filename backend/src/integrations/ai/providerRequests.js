@@ -100,7 +100,7 @@ function geminiBody(input) {
 
   const body = {
     contents,
-    generationConfig: { maxOutputTokens: Math.min(input.maxOutput ?? 800, 800) },
+    generationConfig: { maxOutputTokens: Math.min(input.maxOutput ?? 1600, 1600) },
   };
   if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
   if (input.tools?.length) {
@@ -141,7 +141,7 @@ function openAiBody(input, model, streaming) {
     }),
     stream: streaming && !input.schema,
     ...(streaming ? { stream_options: { include_usage: true } } : {}),
-    max_tokens: Math.min(input.maxOutput ?? 800, 800),
+    max_tokens: Math.min(input.maxOutput ?? 1600, 1600),
     ...(input.tools?.length ? { tools: input.tools.map((tool) => ({
       type: 'function',
       function: {

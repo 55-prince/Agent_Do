@@ -18,6 +18,8 @@ export function requireSession(db) {
       workspaceId: session.workspace_id,
       mode: session.mode,
       userId: session.user_id,
+      userName: session.user_name ?? null,
+      userEmail: session.user_email ?? null,
       csrfToken: session.csrf_token,
     };
 
