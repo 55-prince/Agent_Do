@@ -2,13 +2,15 @@
 
 AgentDo is a custom-agent assistant for assigned documents, Gmail, and Google Calendar. One agent serves each chat. Reads run through MCP tools; sending mail and booking meetings require inline human-approval cards. Anonymous Demo Mode uses isolated fictional data and simulated writes. [Requirements](PRD.md), [architecture](ARCHITECTURE.md), and [actual progress](IMPLEMENTATION_PROGRESS.md) provide more detail.
 
+**Live Deployment:** [https://agentdo.onrender.com/](https://agentdo.onrender.com/) (Render free tier may take ~30–50 seconds to wake on cold start)
+
 ## Reviewer guide
 
 Reviewer Google credentials are shared privately. No password, API key, or OAuth secret belongs in this repository.
 
 ### Demo Mode: no Google account needed
 
-1. Open the deployed app or the local frontend URL and select **Try Demo Mode**.
+1. Open [https://agentdo.onrender.com/](https://agentdo.onrender.com/) (or the local frontend URL) and select **Try Demo Mode**.
 2. Use the default multi-tool agent and the fictional prompt buttons on **Chat**. Demo starts with fictional emails, Calendar events, and sample documents.
 3. Review the inline approval cards. Approved email sends and bookings update only the private Demo workspace; no Google write occurs.
 4. Use **Reset Demo** in the workspace card to restore the sample data. Reset ends the previous Demo session and starts a fresh one.
@@ -33,11 +35,29 @@ If Google blocks reviewer access or requires device verification, use Demo Mode 
 - **Human-in-the-Loop Approvals:** Calendar bookings and Gmail sends produce immutable, payload-hashed approval cards anchored directly inline with the turn (`runId`) that proposed them, displaying execution outcomes clearly at the top of each card.
 - **Live Mode & Demo Mode:** Live Mode uses Google identity sign-in (`LIVE_TEST_EMAIL_ALLOWLIST`), separate per-service Gmail/Calendar OAuth & explicit AI-processing consent, and displays signed-in Name/Email on `/account`. Demo Mode seeds 40 fictional emails, 15 relative events, and 3 documents for safe testing without touching Google.
 
-## Screenshot
+## Screenshots
 
-This is a capture of the running production React build with a signed-out browser session. The preview conversation on the landing page is illustrative UI text, not a recorded AI response.
+All screenshots below were captured directly from the deployed Render service ([https://agentdo.onrender.com/](https://agentdo.onrender.com/)) across the signed-out landing screen and anonymous Demo Mode walkthrough (fictional data and simulated external writes; the landing preview card shows illustrative UI text).
 
-![AgentDo desktop landing page](docs/screenshots/landing-desktop.png)
+| Landing & Demo Entry | Demo Workspace Welcome |
+| --- | --- |
+| ![AgentDo desktop landing page](docs/screenshots/landing-desktop.png) | ![AgentDo Demo workspace welcome screen](docs/screenshots/demo-welcome.png) |
+| Signed-out home screen with **Try Demo Mode** and **Sign in with Google** | Anonymous Demo launcher (`/chats?new=1`) with fictional quick-try prompts |
+
+| Pending Calendar Booking Proposal | Confirmed Booking & Dependent Email Card |
+| --- | --- |
+| ![Pending Calendar booking approval card](docs/screenshots/chat-approval-pending.png) | ![Confirmed Calendar booking and dependent email proposal](docs/screenshots/chat-approval-confirmed.png) |
+| FreeBusy check + inline `HUMAN APPROVAL REQUIRED` Calendar card | Approved booking (`Successful`) triggering a separate Email confirmation card |
+
+| Grounded Document Q&A with Citations | Scoped Agents & Tool Permissions |
+| --- | --- |
+| ![Grounded document answer with citation pill](docs/screenshots/document-citations.png) | ![My Agents page with tool toggles and assigned documents](docs/screenshots/my-agents.png) |
+| Document answer with inline `[1]` citation pill (`Consulting Agreement.md`) | Custom agent configuration (`/agents`) with per-tool switches and assigned files |
+
+| Document Library & Upload | Account & Daily Usage Allowances |
+| --- | --- |
+| ![Documents library and upload view](docs/screenshots/documents-library.png) | ![Account and daily usage limits](docs/screenshots/account-usage.png) |
+| Document upload and searchable library (`/documents`) | Demo workspace status and remaining daily chat/PDF quotas (`/account`) |
 
 ## Technology stack
 
