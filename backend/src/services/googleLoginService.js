@@ -1,9 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-} from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import {
   createOAuthAttempt,
@@ -14,16 +9,19 @@ import {
   establishLiveSession,
   LiveAccountNotAllowedError,
 } from './liveSignInService.js';
+import { openValue, sealValue } from '../utils/sealedValue.js';
 
 const attemptLifetimeMs = 10 * 60 * 1000;
 const randomValuePattern = /^[A-Za-z0-9_-]{43}$/;
 
 export class LoginRejectedError extends Error {}
 
+// Hash a one-time OAuth value before matching it in the database.
 function hash(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+// Configure the identity-only OAuth client and its callback URL.
 function loginClient(env) {
   if (
     !env.APP_BASE_URL ||
@@ -54,43 +52,7 @@ function loginClient(env) {
   return { client, redirectUri };
 }
 
-function sealVerifier(verifier, secret) {
-  const key = createHash('sha256').update(secret).digest();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(verifier, 'utf8'),
-    cipher.final(),
-  ]);
-
-  return [
-    iv.toString('base64url'),
-    cipher.getAuthTag().toString('base64url'),
-    encrypted.toString('base64url'),
-  ].join('.');
-}
-
-function openVerifier(sealed, secret) {
-  try {
-    const [ivText, tagText, encryptedText] = sealed.split('.');
-    const key = createHash('sha256').update(secret).digest();
-    const decipher = createDecipheriv(
-      'aes-256-gcm',
-      key,
-      Buffer.from(ivText, 'base64url'),
-    );
-
-    decipher.setAuthTag(Buffer.from(tagText, 'base64url'));
-
-    return Buffer.concat([
-      decipher.update(Buffer.from(encryptedText, 'base64url')),
-      decipher.final(),
-    ]).toString('utf8');
-  } catch {
-    throw new LoginRejectedError('Google login attempt is invalid.');
-  }
-}
-
+// Start Google sign-in with a browser-bound, one-time PKCE attempt.
 export async function beginGoogleLogin(db, env = process.env) {
   const { client } = loginClient(env);
   const { codeVerifier, codeChallenge } =
@@ -105,7 +67,7 @@ export async function beginGoogleLogin(db, env = process.env) {
     service: 'login',
     sessionId: null,
     browserHash: hash(browserSecret),
-    sealedVerifier: sealVerifier(codeVerifier, env.OAUTH_STATE_SECRET),
+    sealedVerifier: sealValue(codeVerifier, env.OAUTH_STATE_SECRET),
     nonce,
     expiresAt: new Date(Date.now() + attemptLifetimeMs),
   });
@@ -121,6 +83,7 @@ export async function beginGoogleLogin(db, env = process.env) {
   return { url, browserSecret };
 }
 
+// Exchange a one-time callback for a verified Live session.
 export async function finishGoogleLogin(
   db,
   { code, state, browserSecret },
@@ -150,10 +113,13 @@ export async function finishGoogleLogin(
     throw new LoginRejectedError('Google login attempt is invalid.');
   }
 
-  const codeVerifier = openVerifier(
-    attempt.sealed_verifier,
-    env.OAUTH_STATE_SECRET,
-  );
+  let codeVerifier;
+
+  try {
+    codeVerifier = openValue(attempt.sealed_verifier, env.OAUTH_STATE_SECRET);
+  } catch {
+    throw new LoginRejectedError('Google login attempt is invalid.');
+  }
 
   let idToken;
 
