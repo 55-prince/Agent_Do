@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { extractPdf, extractMarkdown, chunkSections } from '../backend/src/services/documentText.js';
+import { embeddingAllowed } from '../backend/src/integrations/ai/geminiEmbeddings.js';
+import { embedText } from '../backend/src/integrations/ai/geminiEmbeddings.js';
+import { numberDocumentCitations } from '../backend/src/services/documentCitations.js';
+import { registerDocumentTool } from '../backend/src/mcp/documentTool.js';
+import {
+  authorizedChunkIds, markDocumentDeleting, searchDocumentChunks,
+} from '../backend/src/repositories/documentsRepository.js';
+
+// Build a small text PDF in memory without adding a fixture file.
+function samplePdf(stream = 'BT /F1 18 Tf 72 720 Td (Renewal notice is thirty days before June first.) Tj ET') {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map((offset) =>
+    `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf);
+}
+
+test('PDF.js keeps the original page number and readable text', async () => {
+  let reservedPages;
+  const result = await extractPdf(samplePdf(), async (pages) => {
+    reservedPages = pages;
+    return true;
+  });
+  assert.equal(reservedPages, 1);
+  assert.equal(result.totalPages, 1);
+  assert.equal(result.sections[0].page, 1);
+  assert.match(result.sections[0].text, /Renewal notice/);
+});
+
+test('unreadable PDF pages are reported and page limits stop extraction', async () => {
+  const result = await extractPdf(samplePdf(''));
+  assert.deepEqual(result.skippedPages, [1]);
+  assert.equal(result.sections.length, 0);
+  await assert.rejects(extractPdf(samplePdf(), async () => false), /page limit/);
+});
+
+test('Markdown sections and overlapping chunks preserve citation boundaries', () => {
+  const result = extractMarkdown(Buffer.from('# Agreement\nA'.repeat(700)));
+  assert.equal(result.sections[0].heading, 'Agreement');
+  const chunks = chunkSections([{ page: 2, heading: null, text: 'A'.repeat(1400) }]);
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].content.slice(-150), chunks[1].content.slice(0, 150));
+  assert.equal(chunks[0].page, 2);
+});
+
+test('private embeddings fail closed without a verified Gemini policy', () => {
+  assert.equal(embeddingAllowed('private', { AI_PROVIDER_DATA_POLICIES_JSON: '' }), false);
+  assert.equal(embeddingAllowed('fictional', {}), true);
+});
+
+test('Gemini embedding request is bounded and validates the returned dimensions', async () => {
+  const originalFetch = globalThis.fetch;
+  let input;
+  globalThis.fetch = async (_url, options) => {
+    input = JSON.parse(options.body);
+    return { ok: true, async json() { return { embedding: { values: [0.1, 0.2, 0.3] } }; } };
+  };
+  try {
+    await assert.rejects(embedText('test', 'RETRIEVAL_DOCUMENT', 'fictional', {
+      GEMINI_API_KEY: 'test-only', GEMINI_EMBEDDING_DIMENSIONS: '768',
+    }), /invalid embedding/);
+    assert.equal(input.outputDimensionality, 768);
+    assert.equal(input.taskType, 'RETRIEVAL_DOCUMENT');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('vector and text search SQL both enforce agent assignment and workspace', async () => {
+  const calls = [];
+  const db = { async query(sql, values) {
+    calls.push({ sql, values });
+    return { rows: [] };
+  } };
+  await searchDocumentChunks(db, 'owner', 'agent', 'renewal date', {
+    model: 'gemini-embedding-001', dimensions: 768, values: [0.1],
+  });
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.match(call.sql, /dc\.workspace_id = \$1/);
+    assert.match(call.sql, /ad\.agent_id = \$2/);
+    assert.match(call.sql, /a\.document_search/);
+    assert.match(call.sql, /d\.status IN \('completed', 'partial'\)/);
+    assert.deepEqual(call.values.slice(0, 2), ['owner', 'agent']);
+  }
+});
+
+test('revocation lookup and deletion use the verified workspace', async () => {
+  const calls = [];
+  const db = { async query(sql, values) {
+    calls.push({ sql, values });
+    return { rows: [], rowCount: 0 };
+  } };
+  const allowed = await authorizedChunkIds(db, 'owner', 'agent', ['chunk']);
+  assert.equal(allowed.size, 0);
+  await markDocumentDeleting(db, 'owner', 'document');
+  assert.match(calls[0].sql, /a\.document_search/);
+  assert.match(calls[1].sql, /status = 'deleting'/);
+  assert.deepEqual(calls[1].values, ['owner', 'document']);
+});
+
+test('numbered citations match retrieved chunks and reject invented markers', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const fake = '22222222-2222-4222-8222-222222222222';
+  const citation = { marker: `[doc:${id}]`, documentId: 'document',
+    filename: 'terms.pdf', page: 4, section: null };
+  const result = numberDocumentCitations(`Renewal [doc:${id}] [doc:${fake}]`, [citation]);
+  assert.equal(result.content, 'Renewal [1] ');
+  assert.equal(result.citations[0].page, 4);
+  assert.deepEqual(result.sources, [{ type: 'document', documentId: 'document' }]);
+});
+
+test('MCP document search rechecks permission and returns scoped citations', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  let handler;
+  const server = { registerTool(_name, _options, invoke) { handler = invoke; } };
+  const db = { async query(sql, values) {
+    assert.match(sql, /ad\.agent_id = \$2/);
+    assert.deepEqual(values.slice(0, 2), ['owner', 'agent']);
+    return { rows: [{ id, documentId: 'doc', filename: 'terms.pdf',
+      page: 3, heading: null, content: 'Renewal is on June 1.', skippedPages: [] }] };
+  } };
+  const context = { workspaceId: 'owner', agentId: 'agent', mode: 'live' };
+  registerDocumentTool(server, db, context, async () => ({ document_search: true }),
+    { document_search: true });
+  const result = await handler({ query: 'renewal' });
+  const data = JSON.parse(result.content[0].text);
+  assert.equal(data.citations[0].marker, `[doc:${id}]`);
+  registerDocumentTool(server, db, context, async () => ({ document_search: false }),
+    { document_search: true });
+  assert.equal((await handler({ query: 'renewal' })).isError, true);
+});
