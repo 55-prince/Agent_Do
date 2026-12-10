@@ -1,4 +1,7 @@
-import { prepareGoogleApiClient } from '../services/googleCredentialService.js';
+import {
+  GoogleConnectionUnavailableError,
+  prepareGoogleApiClient,
+} from '../services/googleCredentialService.js';
 import { createPendingAction } from '../repositories/actionsRepository.js';
 import {
   getCalendarAvailability, getCalendarEvents, getEmail, searchEmails,
@@ -75,13 +78,28 @@ export function registerGoogleTools(server, db, toolContext, getToolContext, cur
         if (name === 'calendar_events') result = await getDemoEvents(db, toolContext.workspaceId, args);
         if (name === 'calendar_free_busy') result = await getDemoAvailability(db, toolContext.workspaceId, args);
       } else {
-        const { client } = await prepareGoogleApiClient(db, {
-          workspaceId: toolContext.workspaceId, mode: 'live', service: definition.service,
-        });
-        if (name === 'gmail_search') result = await searchEmails(client, args);
-        if (name === 'gmail_get_message') result = await getEmail(client, args);
-        if (name === 'calendar_events') result = await getCalendarEvents(client, args);
-        if (name === 'calendar_free_busy') result = await getCalendarAvailability(client, args);
+        let stage = 'credentials';
+        try {
+          const { client } = await prepareGoogleApiClient(db, {
+            workspaceId: toolContext.workspaceId, mode: 'live', service: definition.service,
+          });
+          stage = 'google_request';
+          if (name === 'gmail_search') result = await searchEmails(client, args);
+          if (name === 'gmail_get_message') result = await getEmail(client, args);
+          if (name === 'calendar_events') result = await getCalendarEvents(client, args);
+          if (name === 'calendar_free_busy') result = await getCalendarAvailability(client, args);
+        } catch (error) {
+          console.error('Live Google MCP read failed.', {
+            tool: name,
+            stage,
+            reason: error instanceof GoogleConnectionUnavailableError ? error.message : undefined,
+            name: error.name,
+            code: typeof error.code === 'string' && /^[A-Z_]{1,40}$/.test(error.code)
+              ? error.code : undefined,
+            status: Number.isInteger(error.response?.status) ? error.response.status : undefined,
+          });
+          throw error;
+        }
       }
       return { content: [{ type: 'text', text: JSON.stringify(result) }] };
     });
