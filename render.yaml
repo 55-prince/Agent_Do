@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: agentdo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 15
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: AI_ALLOW_PAID_USAGE
+        value: "false"
+      - key: DATABASE_SSL
+        value: "true"

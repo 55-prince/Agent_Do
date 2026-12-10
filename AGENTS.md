@@ -42,3 +42,8 @@ Before finishing any implementation or refactor task:
 - Add a short, meaningful purpose comment above each function definition. Explain what it is responsible for in plain English.
 - Add comments inside functions only for important security checks, complex logic, or non-obvious decisions. Do not comment every line or restate straightforward code.
 - Use meaningful names and keep comments concise. Preserve essential validation, authorization, and error handling while avoiding unnecessary helpers and abstractions.
+- Prefer short, descriptive JavaScript names that a teammate can explain quickly (`toolDefinitions`, `getToolContext`, `searchEmails`, `payloadHash`). Avoid obscure abbreviations and overly technical names. Rename existing working modules only when the current task requires it.
+
+## 6. Architecture Diagrams
+
+- Include a small Mermaid or ASCII execution-flow diagram in implementation reports when introducing a major feature. Keep diagrams close to the actual code and easy to explain.

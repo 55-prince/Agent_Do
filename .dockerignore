@@ -1,0 +1,12 @@
+.git
+.agents
+.env
+.env.*
+!/.env.example
+**/node_modules
+**/dist
+**/test-results
+**/.vite
+tests
+README.md
+IMPLEMENTATION_PROGRESS.md
