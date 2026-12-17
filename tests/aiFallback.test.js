@@ -330,3 +330,95 @@ test('generateAi distinguishes TimeoutError deadline from explicit user cancella
     (err) => err.kind === 'cancelled' && /cancelled/i.test(err.message),
   );
 });
+
+test('generateAi and streamAi fail over on empty responses and convert post-tool turns cleanly', async (t) => {
+  resetProviderCooldowns();
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    resetProviderCooldowns();
+  });
+
+  let geminiBodySeen;
+  globalThis.fetch = async (url, init) => {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes('googleapis.com')) {
+      geminiBodySeen = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '   ' }] } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        model: 'openai/gpt-oss-20b',
+        choices: [{ finish_reason: 'stop', message: { content: 'Recovered non-empty reply' } }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  const env = {
+    AI_PRIMARY_PROVIDER: 'gemini',
+    AI_FALLBACK_PROVIDERS: 'groq,openrouter',
+    GEMINI_API_KEY: 'gem-1',
+    GEMINI_CHAT_MODEL: 'gemini-3.5-flash-lite',
+    GROQ_API_KEY: 'groq-1',
+    GROQ_CHAT_MODEL: 'openai/gpt-oss-20b',
+    AI_PROVIDER_DATA_POLICIES_JSON: JSON.stringify({
+      gemini: { model: 'gemini-3.5-flash-lite', verified: true, allowPrivate: true },
+      groq: { model: 'openai/gpt-oss-20b', verified: true, allowPrivate: true },
+    }),
+  };
+
+  const postToolMessages = [
+    { role: 'user', content: 'yes' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 't1', name: 'calendar_propose_create', arguments: { title: 'Sync' } }] },
+    { role: 'tool', toolCallId: 't1', name: 'calendar_propose_create', content: '{"status":"pending_approval"}' },
+  ];
+
+  const generated = await generateAi({ dataClass: 'private', messages: postToolMessages }, env);
+  assert.equal(generated.provider, 'groq');
+  assert.equal(generated.text, 'Recovered non-empty reply');
+  assert.equal(geminiBodySeen.contents.some((c) => c.parts.some((p) => p.functionCall || p.functionResponse)), false);
+
+  const encoder = new TextEncoder();
+  globalThis.fetch = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes('googleapis.com')) {
+      return {
+        ok: true,
+        status: 200,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: {"usageMetadata":{"promptTokenCount":5}}\n\n'));
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Streamed after empty"},"finish_reason":"stop"}]}\n\n'));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      }),
+    };
+  };
+
+  const streamed = [];
+  for await (const ev of streamAi({ dataClass: 'private', messages: postToolMessages }, env)) {
+    if (ev.type === 'text') streamed.push(ev.text);
+  }
+  assert.equal(streamed.join(''), 'Streamed after empty');
+});

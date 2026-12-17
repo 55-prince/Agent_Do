@@ -65,13 +65,29 @@ function normalizeResult(result, input) {
     } catch {
       throw new ProviderError('invalid', 'AI structured response failed validation.');
     }
+  } else if (!toolCalls.length && !result.text?.trim()) {
+    throw new ProviderError('invalid', 'AI provider returned an empty response.');
   }
 
   return { ...result, toolCalls, structured };
 }
 
+// Format tool-call/result turns as plain text context when no tools schema is sent.
+function formatToolTurnText(message) {
+  if (message.role === 'tool') {
+    return `Tool ${message.name} output:\n${message.content}`;
+  }
+  const summary = (message.toolCalls ?? [])
+    .map((call) => `${call.name}(${JSON.stringify(call.arguments)})`)
+    .join(', ');
+  return [message.content, summary ? `Called tools: ${summary}` : '']
+    .filter(Boolean)
+    .join('\n');
+}
+
 // Convert normalized messages into Gemini content and function responses.
 function geminiBody(input) {
+  const hasTools = Boolean(input.tools?.length);
   const systemText = input.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
@@ -80,6 +96,9 @@ function geminiBody(input) {
     .filter((message) => message.role !== 'system')
     .map((message) => {
       if (message.role === 'tool') {
+        if (!hasTools) {
+          return { role: 'user', parts: [{ text: formatToolTurnText(message) }] };
+        }
         return {
           role: 'user',
           parts: [{ functionResponse: {
@@ -88,6 +107,10 @@ function geminiBody(input) {
             response: { result: message.content },
           } }],
         };
+      }
+
+      if (!hasTools && message.toolCalls?.length) {
+        return { role: 'model', parts: [{ text: formatToolTurnText(message) }] };
       }
 
       const parts = [];
@@ -121,13 +144,20 @@ function geminiBody(input) {
 
 // Convert normalized messages into the OpenAI-compatible chat format.
 function openAiBody(input, model, streaming) {
+  const hasTools = Boolean(input.tools?.length);
   return {
     model,
     messages: input.messages.map((message) => {
       if (message.role === 'tool') {
+        if (!hasTools) {
+          return { role: 'user', content: formatToolTurnText(message) };
+        }
         return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
       }
       if (message.toolCalls?.length) {
+        if (!hasTools) {
+          return { role: 'assistant', content: formatToolTurnText(message) };
+        }
         return {
           role: 'assistant', content: message.content || null,
           ...message.providerMetadata?.openAiMessage,

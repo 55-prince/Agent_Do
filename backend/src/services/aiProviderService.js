@@ -233,8 +233,11 @@ export async function* streamAi(input, env = process.env) {
 
       try {
         for await (const event of streamProvider(provider, input, signal)) {
-          visible = true;
+          if (event.type === 'text' && event.text) visible = true;
           yield event;
+        }
+        if (!visible) {
+          throw new ProviderError('invalid', 'AI provider returned an empty response.');
         }
         return;
       } catch (error) {
