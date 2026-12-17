@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { extractPdf, extractMarkdown, chunkSections } from '../backend/src/services/documentText.js';
-import { embeddingAllowed } from '../backend/src/integrations/ai/geminiEmbeddings.js';
-import { embedText } from '../backend/src/integrations/ai/geminiEmbeddings.js';
+import { embeddingAllowed, embedText } from '../backend/src/integrations/ai/geminiEmbeddings.js';
+import { summarizeRetrievalMode } from '../backend/src/services/documentService.js';
 import { numberDocumentCitations } from '../backend/src/services/documentCitations.js';
 import { registerDocumentTool } from '../backend/src/mcp/documentTool.js';
 import { toolDefinitions } from '../backend/src/mcp/toolDefinitions.js';
 import {
-  authorizedChunkIds, markDocumentDeleting, searchDocumentChunks,
+  authorizedChunkIds, fuseHybridChunks, markDocumentDeleting, searchDocumentChunks,
 } from '../backend/src/repositories/documentsRepository.js';
 
 // Build a small text PDF in memory without adding a fixture file.
@@ -178,4 +178,69 @@ test('document search supports wildcard and overview queries without loosening s
   const lastTextCall = calls.at(-1);
   assert.match(lastTextCall.sql, /d\.filename/);
   assert.equal(lastTextCall.values[2], 'resume | 7dec');
+});
+
+test('embedding policy accepts dedicated private embedding config and rotates Gemini keys', async () => {
+  const fictionalOnly = JSON.stringify({
+    embedding: { model: 'gemini-embedding-2', tier: 'free', data: ['fictional'] },
+  });
+  assert.equal(embeddingAllowed('private', {
+    GEMINI_EMBEDDING_MODEL: 'gemini-embedding-2',
+    AI_PROVIDER_DATA_POLICIES_JSON: fictionalOnly,
+  }), false);
+
+  const privatePolicy = JSON.stringify({
+    embedding: {
+      model: 'gemini-embedding-2',
+      tier: 'free',
+      verified: true,
+      allowPrivate: true,
+      data: ['fictional', 'private'],
+    },
+  });
+  assert.equal(embeddingAllowed('private', {
+    GEMINI_EMBEDDING_MODEL: 'gemini-embedding-2',
+    AI_PROVIDER_DATA_POLICIES_JSON: privatePolicy,
+  }), true);
+
+  const originalFetch = globalThis.fetch;
+  const usedKeys = [];
+  globalThis.fetch = async (_url, options) => {
+    usedKeys.push(options.headers['x-goog-api-key']);
+    if (usedKeys.length === 1) return { ok: false, status: 429 };
+    return {
+      ok: true,
+      async json() { return { embedding: { values: new Array(768).fill(0.25) } }; },
+    };
+  };
+  try {
+    const result = await embedText('hello', 'RETRIEVAL_QUERY', 'private', {
+      GEMINI_API_KEY: 'key-1',
+      GEMINI_API_KEY_2: 'key-2',
+      GEMINI_EMBEDDING_MODEL: 'gemini-embedding-2',
+      GEMINI_EMBEDDING_DIMENSIONS: '768',
+      AI_PROVIDER_DATA_POLICIES_JSON: privatePolicy,
+    });
+    assert.deepEqual(usedKeys, ['key-1', 'key-2']);
+    assert.equal(result.model, 'gemini-embedding-2');
+    assert.equal(result.values.length, 768);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('hybrid RRF fusion ranks shared vector+text chunks highest and keeps single-mode hits', async () => {
+  const vectorOnly = { id: 'v1', documentId: 'd1', filename: 'a.pdf', page: 1, heading: null,
+    content: 'Academic record', skippedPages: [], demoFictional: false };
+  const both = { id: 'b1', documentId: 'd1', filename: 'resume.pdf', page: 1, heading: null,
+    content: 'Prince Yadav CGPA 7.78', skippedPages: [], demoFictional: false };
+  const textOnly = { id: 't1', documentId: 'd2', filename: 'notes.pdf', page: 2, heading: null,
+    content: 'Exact keyword match', skippedPages: [], demoFictional: false };
+
+  const fused = fuseHybridChunks([vectorOnly, both], [textOnly, both]);
+  assert.equal(fused[0].id, 'b1');
+  assert.equal(fused[0].matchType, 'hybrid');
+  assert.equal(summarizeRetrievalMode(fused), 'hybrid');
+  assert.equal(summarizeRetrievalMode([vectorOnly].map((r) => ({ ...r, matchType: 'vector' }))), 'vector');
+  assert.equal(summarizeRetrievalMode([]), 'none');
 });

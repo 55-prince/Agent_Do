@@ -25,7 +25,7 @@ const modelKeys = {
 const maxKeysPerProvider = 5;
 
 // Collect primary and backup free API keys for one provider without duplicates.
-function configuredKeysForProvider(env, keyPrefix) {
+export function configuredKeysForProvider(env, keyPrefix) {
   const candidates = [env[keyPrefix]];
   for (let slot = 2; slot <= maxKeysPerProvider; slot += 1) {
     candidates.push(env[`${keyPrefix}_${slot}`]);

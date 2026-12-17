@@ -1,4 +1,4 @@
-import { searchDocuments } from '../services/documentService.js';
+import { searchDocuments, summarizeRetrievalMode } from '../services/documentService.js';
 import { toolDefinitions } from './toolDefinitions.js';
 
 // Offer document retrieval only while the active agent's search switch is enabled.
@@ -21,6 +21,7 @@ export function registerDocumentTool(server, db, toolContext, getToolContext, cu
           ? 'Use only supported excerpts and cite their exact [doc:chunk-id] markers.'
           : 'No matching assigned documents are available. Do not invent document facts.',
         citations,
+        retrievalMode: summarizeRetrievalMode(citations),
         dataClass: citations.every((citation) => citation.demoFictional) ? 'fictional' : 'private',
       }) }] };
     } catch {

@@ -184,11 +184,12 @@ flowchart LR
   Search[MCP document_search] --> Filter[Workspace + agent assignments]
   Filter --> Vector
   Filter --> Text
-  Vector --> Cite[Filename + page/section citations]
-  Text --> Cite
+  Vector --> Fuse[Reciprocal Rank Fusion]
+  Text --> Fuse
+  Fuse --> Cite[Filename + page/section citations]
 ```
 
-Unreadable PDF pages are reported and skipped. The current image does not include OCR; scanned-only PDFs may fail. Text search is the retrieval fallback. Deleted or unassigned documents are removed from future retrieval and model context.
+Unreadable PDF pages are reported and skipped. The current image does not include OCR; scanned-only PDFs may fail. When both `pgvector` embeddings (`gemini-embedding-001` or `gemini-embedding-2`) and PostgreSQL full-text search are available, retrieval runs both in parallel and merges results using Reciprocal Rank Fusion (`1 / (60 + rank)`), with text search seamlessly serving un-embedded or fallback queries. Deleted or unassigned documents are removed from future retrieval and model context.
 
 ### Conversation memory
 

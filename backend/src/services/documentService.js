@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { embedText, embeddingAllowed } from '../integrations/ai/geminiEmbeddings.js';
 import {
-  downloadDocument, removeDocument, uploadDocument,
-} from '../integrations/storage/documentStorage.js';
+  embedText, embeddingAllowed, hasEmbeddingCredentials,
+} from '../integrations/ai/geminiEmbeddings.js';
+import {
+  downloadDocument, removeDocument, uploadDocument,} from '../integrations/storage/documentStorage.js';
 import {
   claimDocument, createDocument, failDocument, failDocumentUpload,
   findDocumentFile, markDocumentDeleting, markDocumentUploaded,
@@ -80,7 +81,7 @@ export async function processDocument(db, auth, documentId, suppliedBuffer) {
     const chunks = chunkSections(extracted.sections);
     let embeddingIssue = null;
     const dataClass = document.demoFictional ? 'fictional' : 'private';
-    if (chunks.length && embeddingAllowed(dataClass) && process.env.GEMINI_API_KEY) {
+    if (chunks.length && embeddingAllowed(dataClass) && hasEmbeddingCredentials()) {
       for (const chunk of chunks) {
         try {
           const limit = Number(process.env.AI_GLOBAL_DAILY_REQUEST_LIMIT ?? 1000);
@@ -103,8 +104,7 @@ export async function processDocument(db, auth, documentId, suppliedBuffer) {
       status, totalPages: extracted.totalPages,
       processedPages: extracted.sections.length,
       skippedPages: extracted.skippedPages,
-      embeddingModel: chunks.some((chunk) => chunk.embedding)
-        ? process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001' : null,
+      embeddingModel: chunks.find((chunk) => chunk.embedding)?.embedding?.model ?? null,
       issue,
     }, chunks);
     return true;
@@ -133,12 +133,22 @@ export async function getDocumentFile(db, auth, documentId) {
   return { ...document, buffer: await downloadDocument(document.storageKey) };
 }
 
-// Search only current agent assignments and return bounded citation records.
+// Summarize which retrieval signals produced the final chunk list.
+export function summarizeRetrievalMode(citations) {
+  if (!citations.length) return 'none';
+  const types = new Set(citations.map((citation) => citation.matchType).filter(Boolean));
+  if (types.has('hybrid') || (types.has('vector') && types.has('text'))) return 'hybrid';
+  if (types.has('vector')) return 'vector';
+  if (types.has('overview')) return 'overview';
+  return 'text';
+}
+
+// Search only current agent assignments using hybrid vector and text retrieval.
 export async function searchDocuments(db, toolContext, query) {
   // A user question is private even when it is asked during a demo session.
   const dataClass = 'private';
   let embedding = null;
-  if (embeddingAllowed(dataClass)) {
+  if (String(query ?? '').trim() !== '*' && embeddingAllowed(dataClass) && hasEmbeddingCredentials()) {
     try {
       const limit = Number(process.env.AI_GLOBAL_DAILY_REQUEST_LIMIT ?? 1000);
       if (await reserveEmbeddingCall(db, limit)) {
@@ -160,5 +170,6 @@ export async function searchDocuments(db, toolContext, query) {
     text: chunk.content.slice(0, 900),
     demoFictional: chunk.demoFictional,
     skippedPages: chunk.skippedPages,
+    matchType: chunk.matchType ?? 'text',
   }));
 }

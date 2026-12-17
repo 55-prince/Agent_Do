@@ -40,7 +40,7 @@ export default function DocumentsPage() {
     const result = await dispatch(changeDocument({ action, id, file }));
     if (changeDocument.fulfilled.match(result)) {
       setNotice(action === 'delete' ? 'Document deleted.' : action === 'upload'
-        ? 'Document uploaded.' : 'Processing requested.');
+        ? 'Document uploaded.' : 'Document index updated.');
       if (action === 'upload') { setFile(null); if (inputRef.current) inputRef.current.value = ''; }
       if (action === 'delete') dispatch(loadAgents());
     }
@@ -103,14 +103,22 @@ export default function DocumentsPage() {
           {document.processedPages}/{document.totalPages} pages processed · {document.ocrPages} OCR pages ·
           Unreadable pages: {document.skippedPages.join(', ') || 'none'}
         </p>}
-        <p className="small-muted mt-2">Assigned to: {document.agentNames.join(', ') || 'No agents'}</p>
+        <p className="small-muted mt-2">
+          Search index: {document.embeddingModel
+            ? `Hybrid RAG (Vector: ${document.embeddingModel} + PostgreSQL full-text)`
+            : 'Text search only (PostgreSQL full-text)'}
+        </p>
+        <p className="small-muted mt-1">Assigned to: {document.agentNames.join(', ') || 'No agents'}</p>
         {document.issue && <p role="status" className="notice notice--warning mt-3">{document.issue}</p>}
         <div className="divider mt-4 flex flex-wrap gap-2 pt-3">
           {document.status !== 'deleting' && <a className="button button--ghost" href={`/api/documents/${document.id}/file`}
             target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open</a>}
-          {['failed', 'partial', 'pending', 'processing'].includes(document.status) &&
+          {(['failed', 'partial', 'pending', 'processing'].includes(document.status) ||
+            (document.status === 'completed' && !document.embeddingModel)) &&
             <button type="button" className="button button--ghost" disabled={busy}
-              onClick={() => change('retry', document.id)}><Icon name="refresh" size={15} />Retry</button>}
+              onClick={() => change('retry', document.id)}><Icon name="refresh" size={15} />
+              {document.status === 'completed' && !document.embeddingModel ? 'Enable vector index' : 'Retry'}
+            </button>}
           <button type="button" className="button button--danger ml-auto" disabled={busy}
             onClick={() => change('delete', document.id)}><Icon name="trash" size={15} />Delete</button>
         </div>
