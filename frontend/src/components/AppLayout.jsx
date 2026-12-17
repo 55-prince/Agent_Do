@@ -90,8 +90,14 @@ export default function AppLayout() {
   useEffect(() => {
     if (!authenticated || !csrfToken) return;
     dispatch(loadChats());
-    if (mode === 'live') dispatch(loadConnections());
   }, [authenticated, csrfToken, mode, dispatch]);
+
+  useEffect(() => {
+    if (!authenticated || !csrfToken || mode !== 'live') return;
+    if (chats.sendStatus !== 'loading') {
+      dispatch(loadConnections());
+    }
+  }, [authenticated, csrfToken, mode, chats.sendStatus, dispatch]);
 
   useEffect(() => {
     if (!authenticated || !csrfToken) { setUsage(null); return undefined; }
@@ -300,9 +306,17 @@ export default function AppLayout() {
               </span>
             </div>
             <div className="workspace-meter mt-1.5"><span style={{ width: `${usage ? 100 * usage.chat.remaining / usage.chat.limit : 0}%` }} /></div>
-            {mode === 'live' && <p className="workspace-card__muted mt-1.5 truncate" title={`Gmail: ${connections.gmail?.status ?? '—'} · Calendar: ${connections.calendar?.status ?? '—'}`}>
+            {mode === 'live' && <Link
+              to="/account#integrations"
+              className={`workspace-card__muted mt-1.5 block truncate hover:underline ${
+                connections.gmail?.status === 'reconnect' || connections.calendar?.status === 'reconnect'
+                  ? 'text-[#f5ce7d]'
+                  : ''
+              }`}
+              title={`Gmail: ${connections.gmail?.status ?? '—'} · Calendar: ${connections.calendar?.status ?? '—'}`}
+            >
               Gmail: {connections.gmail?.status ?? '—'} · Cal: {connections.calendar?.status ?? '—'}
-            </p>}
+            </Link>}
             {mode === 'demo' && <button type="button" onClick={resetDemo}
               disabled={resetBusy} className="button button--ghost mt-1.5 min-h-0 w-full justify-start px-0 py-1 text-[11px]">
               <Icon name="refresh" size={13} />{resetBusy ? 'Resetting…' : 'Reset Demo'}

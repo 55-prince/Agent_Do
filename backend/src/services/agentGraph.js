@@ -31,7 +31,11 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
   historySources = [], signal }) {
   // Ask the provider to answer or request one of the discovered tools.
   async function reason(state) {
-    if (signal.aborted) throw new Error('Chat was cancelled.');
+    if (signal.aborted) {
+      throw signal.reason?.name === 'TimeoutError'
+        ? new Error('Request timed out waiting for AI providers or multi-step tools. Please try again.')
+        : new Error('Chat was cancelled.');
+    }
     if (state.iteration >= 5) {
       return { answer: '', reply: { text: '', toolCalls: [] } };
     }
@@ -63,7 +67,7 @@ export function createAgentGraph({ db, workspaceId, agentId, runId, client, tool
       tools,
       dataClass: state.dataClass,
       signal,
-      externalActionStarted: state.actionProposed,
+      externalActionStarted: false,
     });
     await db.query(
       `UPDATE agentdo.chat_runs SET iteration = $3

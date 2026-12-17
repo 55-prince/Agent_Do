@@ -227,11 +227,13 @@ export async function searchDocumentChunks(db, workspaceId, agentId, query, embe
   const terms = query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.slice(0, 12) ?? [];
   if (terms.length) {
     const searchQuery = terms.join(' | ');
+    const combinedVector =
+      "dc.search_vector || to_tsvector('simple', regexp_replace(coalesce(d.filename, ''), '[^[:alnum:]]+', ' ', 'g'))";
     const text = await db.query(
       `SELECT ${columns} ${base}
-         AND dc.search_vector @@ to_tsquery('simple', $3)
-       ORDER BY ts_rank(dc.search_vector, to_tsquery('simple', $3)) DESC,
-         d.created_at DESC LIMIT 5`,
+         AND (${combinedVector}) @@ to_tsquery('simple', $3)
+       ORDER BY ts_rank(${combinedVector}, to_tsquery('simple', $3)) DESC,
+         d.created_at DESC, dc.ordinal ASC LIMIT 5`,
       [workspaceId, agentId, searchQuery],
     );
     if (text.rows.length) return text.rows;

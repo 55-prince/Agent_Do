@@ -172,4 +172,10 @@ test('document search supports wildcard and overview queries without loosening s
 
   const specificMiss = await searchDocumentChunks(db, 'owner', 'agent', 'quarterly salary bonus', null);
   assert.deepEqual(specificMiss, []);
+
+  const filenameQuery = await searchDocumentChunks(db, 'owner', 'agent', 'resume_7dec', null);
+  assert.deepEqual(filenameQuery, []);
+  const lastTextCall = calls.at(-1);
+  assert.match(lastTextCall.sql, /d\.filename/);
+  assert.equal(lastTextCall.values[2], 'resume | 7dec');
 });

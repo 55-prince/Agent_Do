@@ -1,7 +1,7 @@
 import { streamAi } from './aiProviderService.js';
 import { ProviderError } from '../integrations/ai/providerRequests.js';
 import { createAgentGraph } from './agentGraph.js';
-import { connectInternalMcp, getAvailableTools } from '../mcp/internalClient.js';
+import { connectInternalMcp, getAvailableTools, ToolExecutionError } from '../mcp/internalClient.js';
 import { documentCitations } from '../mcp/documentTool.js';
 import { authorizedChunkIds } from '../repositories/documentsRepository.js';
 import { numberDocumentCitations } from './documentCitations.js';
@@ -50,13 +50,46 @@ function promptMessages(instructions, history, summary, mode) {
   return [...messages, ...selected];
 }
 
+// Map run failures to sanitized, helpful explanations for both the browser and DB.
+function safeChatFailureMessage(error, { clientAborted, deadlineAborted }) {
+  if (deadlineAborted && !clientAborted) {
+    return 'Request timed out waiting for AI providers or multi-step tools. Please try again.';
+  }
+  if (error instanceof ProviderError) {
+    if (error.kind === 'cancelled' && !clientAborted) {
+      return 'Request timed out or was interrupted before completing. Please try again.';
+    }
+    return error.message;
+  }
+  if (error instanceof ToolExecutionError) {
+    return error.message;
+  }
+  const safePrefixes = [
+    'Agent ',
+    'Conversation source access',
+    'Document access',
+    'Tool access',
+    'Tool permission',
+    'Source access changed',
+    'Latest message exceeds',
+    'AI response is too long.',
+    'The AI provider returned an empty response',
+    'Request timed out',
+  ];
+  if (safePrefixes.some((prefix) => error?.message?.startsWith(prefix))) {
+    return error.message;
+  }
+  return 'Could not complete this response due to a server error. Please try again.';
+}
+
 // Reserve usage and a run, then stream a privacy-eligible response for one agent.
 export async function* runChat(db, auth, chatId, requestId, content, signal) {
   const deadlineMs = Number(process.env.AI_STEP_DEADLINE_MS ?? 75000);
   if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1000 || deadlineMs > 85000) {
     throw new Error('Invalid AI step deadline.');
   }
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]);
+  const deadlineSignal = AbortSignal.timeout(deadlineMs);
+  const requestSignal = AbortSignal.any([signal, deadlineSignal]);
   const chat = await findChat(db, auth.workspaceId, chatId);
   if (!chat) {
     yield { type: 'error', message: 'Chat not found.' };
@@ -84,6 +117,7 @@ export async function* runChat(db, auth, chatId, requestId, content, signal) {
 
   const runId = reservation.runId;
   let complete = false;
+  let failureReason = 'Generation interrupted.';
   try {
     yield { type: 'started', requestId };
     const loaded = await recentMessages(db, auth.workspaceId, chatId);
@@ -140,7 +174,7 @@ export async function* runChat(db, auth, chatId, requestId, content, signal) {
           for await (const event of streamAi({
             messages: result.messages,
             dataClass, signal: requestSignal,
-            externalActionStarted: result.actionProposed,
+            externalActionStarted: false,
           })) {
             if (event.type === 'text') {
               answer += event.text;
@@ -167,7 +201,14 @@ export async function* runChat(db, auth, chatId, requestId, content, signal) {
     } finally {
       await client.close();
     }
-    if (!answer.trim() || requestSignal.aborted) throw new Error('Generation interrupted.');
+    if (requestSignal.aborted) {
+      throw new Error(deadlineSignal.aborted && !signal.aborted
+        ? 'Request timed out waiting for AI providers or multi-step tools. Please try again.'
+        : 'Generation interrupted.');
+    }
+    if (!answer.trim()) {
+      throw new Error('The AI provider returned an empty response. Please try again.');
+    }
     const numbered = numberDocumentCitations(answer, retrievedCitations);
     const allowed = await authorizedChunkIds(db, auth.workspaceId, chat.agentId,
       numbered.chunkIds);
@@ -182,17 +223,25 @@ export async function* runChat(db, auth, chatId, requestId, content, signal) {
     complete = true;
     yield { type: 'completed' };
   } catch (error) {
+    failureReason = safeChatFailureMessage(error, {
+      clientAborted: signal.aborted,
+      deadlineAborted: deadlineSignal.aborted,
+    });
     console.error('Chat generation failed.', {
-      name: error.name, kind: error.kind, code: error.code,
+      name: error.name, kind: error.kind, code: error.code, reason: failureReason,
       location: error.stack?.split('\n').slice(1, 4).map((line) => line.trim()),
     });
     if (!signal.aborted) {
-      const message = error instanceof ProviderError
-        ? error.message
-        : 'Could not complete this response. Please try again.';
-      yield { type: 'error', message };
+      yield { type: 'error', message: failureReason };
     }
   } finally {
-    if (!complete) await failChatRun(db, auth.workspaceId, runId);
+    if (!complete) {
+      await failChatRun(
+        db,
+        auth.workspaceId,
+        runId,
+        signal.aborted ? 'Stopped by user.' : failureReason,
+      );
+    }
   }
 }

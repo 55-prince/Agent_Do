@@ -308,3 +308,25 @@ test('generateAi fails over to backup provider when primary returns invalid tool
     /validation/i,
   );
 });
+
+test('generateAi distinguishes TimeoutError deadline from explicit user cancellation', async () => {
+  const timeoutSignal = AbortSignal.timeout(1);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await assert.rejects(
+    () => generateAi(
+      { dataClass: 'fictional', signal: timeoutSignal, messages: [{ role: 'user', content: 'hi' }] },
+      privatePolicyEnv,
+    ),
+    (err) => err.kind === 'timeout' && /timed out/i.test(err.message),
+  );
+
+  const cancelController = new AbortController();
+  cancelController.abort();
+  await assert.rejects(
+    () => generateAi(
+      { dataClass: 'fictional', signal: cancelController.signal, messages: [{ role: 'user', content: 'hi' }] },
+      privatePolicyEnv,
+    ),
+    (err) => err.kind === 'cancelled' && /cancelled/i.test(err.message),
+  );
+});

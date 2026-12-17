@@ -18,11 +18,13 @@ import {
 import {
   beginChatRun,
   deleteChat,
+  failChatRun,
   findChat,
   listChats,
   listMessages,
   renameChat as renameChatRow,
 } from '../backend/src/repositories/chatsRepository.js';
+import { callInternalTool, ToolExecutionError } from '../backend/src/mcp/internalClient.js';
 import { chatsController } from '../backend/src/controllers/chatsController.js';
 import { sessionController } from '../backend/src/controllers/sessionController.js';
 import { createAgentGraph } from '../backend/src/services/agentGraph.js';
@@ -502,4 +504,33 @@ test('createAgentGraph stops cleanly at iteration limit instead of throwing', as
   assert.equal(modelCalls, 5);
   assert.equal(result.iteration, 5);
   assert.equal(result.toolCount, 5);
+});
+
+test('callInternalTool and failChatRun preserve specific tool failure reasons', async () => {
+  const mcpClient = {
+    async callTool() {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Google Calendar: Google access could not be refreshed. Open Account & Usage to reconnect.' }],
+      };
+    },
+  };
+  await assert.rejects(
+    () => callInternalTool(
+      mcpClient,
+      { name: 'calendar_free_busy', arguments: { from: '2026-12-18T10:00:00Z', to: '2026-12-18T11:00:00Z' } },
+      new AbortController().signal,
+    ),
+    (err) => err instanceof ToolExecutionError && /Reconnect/i.test(err.message),
+  );
+
+  let recordedReason;
+  const db = {
+    async query(_sql, values) {
+      recordedReason = values[2];
+      return { rowCount: 1 };
+    },
+  };
+  await failChatRun(db, 'ws-1', 'run-1', 'Request timed out waiting for AI providers.');
+  assert.equal(recordedReason, 'Request timed out waiting for AI providers.');
 });

@@ -288,11 +288,13 @@ export async function completeChatRun(db, workspaceId, chatId, runId, content,
   }
 }
 
-// Mark an interrupted generation failed without storing partial assistant text.
-export async function failChatRun(db, workspaceId, runId) {
+// Mark an interrupted generation failed with a sanitized non-PII diagnostic reason.
+export async function failChatRun(db, workspaceId, runId, reason = 'Generation interrupted.') {
+  const safeReason = String(reason || 'Generation interrupted.').trim().slice(0, 300) ||
+    'Generation interrupted.';
   await db.query(
-    `UPDATE agentdo.chat_runs SET state = 'failed', error = 'Generation interrupted.'
+    `UPDATE agentdo.chat_runs SET state = 'failed', error = $3
      WHERE workspace_id = $1 AND id = $2 AND state = 'running'`,
-    [workspaceId, runId],
+    [workspaceId, runId, safeReason],
   );
 }

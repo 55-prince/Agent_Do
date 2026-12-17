@@ -35,6 +35,18 @@ function nextDifferentProviderIndex(providers, currentIndex, now = Date.now()) {
   return -1;
 }
 
+// Build a safe, informative message when all eligible provider slots fail.
+function unavailableMessage(lastFailure) {
+  if (!lastFailure) return 'Eligible AI providers are cooling down.';
+  if (lastFailure.status === 429) {
+    return 'All eligible AI providers are unavailable due to rate limits (HTTP 429). Wait a moment and try again.';
+  }
+  if (lastFailure.name === 'TimeoutError') {
+    return 'All eligible AI providers timed out or are unavailable. Please try again.';
+  }
+  return 'All eligible AI providers are unavailable.';
+}
+
 // Reset module-level provider slot cooldowns (used by automated tests).
 export function resetProviderCooldowns() {
   cooldownUntil.clear();
@@ -100,9 +112,22 @@ function eligibleProviders(input, env) {
   return providers;
 }
 
+// Distinguish explicit user cancellation from step-deadline timeouts.
+function abortErrorForSignal(signal) {
+  if (signal?.reason?.name === 'TimeoutError') {
+    return new ProviderError(
+      'timeout',
+      'Request timed out waiting for AI providers or multi-step tools. Please try again.',
+    );
+  }
+  return new ProviderError('cancelled', 'AI request cancelled.');
+}
+
 // Classify transport errors without recording request content or credentials.
 function failureKind(error, userSignal) {
-  if (userSignal?.aborted) return 'cancelled';
+  if (userSignal?.aborted) {
+    return userSignal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled';
+  }
   if (error instanceof ProviderError) return error.kind;
   return 'temporary';
 }
@@ -124,7 +149,7 @@ async function retryDelay(attempt, signal) {
 // Generate a validated complete response with bounded multi-key and provider fallback.
 export async function generateAi(input, env = process.env) {
   if (input.signal?.aborted) {
-    throw new ProviderError('cancelled', 'AI request cancelled.');
+    throw abortErrorForSignal(input.signal);
   }
   const providers = eligibleProviders(input, env);
   const limits = aiRequestLimits(env);
@@ -146,7 +171,7 @@ export async function generateAi(input, env = process.env) {
       } catch (error) {
         const kind = failureKind(error, input.signal);
         logProviderFailure(provider, kind, error);
-        if (kind === 'cancelled') throw new ProviderError('cancelled', 'AI request cancelled.');
+        if (kind === 'cancelled' || kind === 'timeout') throw abortErrorForSignal(input.signal);
         if (['safety', 'truncated', 'privacy', 'unsupported'].includes(kind)) {
           throw error;
         }
@@ -166,7 +191,7 @@ export async function generateAi(input, env = process.env) {
           try {
             await retryDelay(attempt, input.signal);
           } catch {
-            throw new ProviderError('cancelled', 'AI request cancelled.');
+            throw abortErrorForSignal(input.signal);
           }
           continue;
         }
@@ -177,15 +202,13 @@ export async function generateAi(input, env = process.env) {
     if (input.externalActionStarted) break;
   }
 
-  throw new ProviderError('unavailable', lastFailure
-    ? 'All eligible AI providers are unavailable.'
-    : 'Eligible AI providers are cooling down.');
+  throw new ProviderError('unavailable', unavailableMessage(lastFailure));
 }
 
 // Stream text, falling back across keys/providers only before visible text arrives.
 export async function* streamAi(input, env = process.env) {
   if (input.signal?.aborted) {
-    throw new ProviderError('cancelled', 'AI request cancelled.');
+    throw abortErrorForSignal(input.signal);
   }
   if (input.tools?.length || input.schema) {
     throw new ProviderError('unsupported', 'Streaming supports text requests only.');
@@ -217,7 +240,7 @@ export async function* streamAi(input, env = process.env) {
       } catch (error) {
         const kind = failureKind(error, input.signal);
         logProviderFailure(provider, kind, error);
-        if (kind === 'cancelled') throw new ProviderError('cancelled', 'AI request cancelled.');
+        if (kind === 'cancelled' || kind === 'timeout') throw abortErrorForSignal(input.signal);
         if (visible || input.externalActionStarted ||
           ['safety', 'truncated', 'privacy', 'unsupported'].includes(kind)) {
           throw error;
@@ -236,7 +259,7 @@ export async function* streamAi(input, env = process.env) {
           try {
             await retryDelay(attempt, input.signal);
           } catch {
-            throw new ProviderError('cancelled', 'AI request cancelled.');
+            throw abortErrorForSignal(input.signal);
           }
           continue;
         }
@@ -246,7 +269,5 @@ export async function* streamAi(input, env = process.env) {
     }
   }
 
-  throw new ProviderError('unavailable', lastFailure
-    ? 'All eligible AI providers are unavailable.'
-    : 'Eligible AI providers are cooling down.');
+  throw new ProviderError('unavailable', unavailableMessage(lastFailure));
 }

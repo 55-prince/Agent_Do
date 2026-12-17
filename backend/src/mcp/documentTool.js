@@ -11,17 +11,21 @@ export function registerDocumentTool(server, db, toolContext, getToolContext, cu
   }, async (rawArguments) => {
     const latest = await getToolContext(db, toolContext);
     if (!latest?.document_search) {
-      return { isError: true, content: [{ type: 'text', text: 'Document access changed.' }] };
+      return { isError: true, content: [{ type: 'text', text: 'Document search permission was disabled or changed.' }] };
     }
-    const { query } = definition.parameters.parse(rawArguments);
-    const citations = await searchDocuments(db, toolContext, query);
-    return { content: [{ type: 'text', text: JSON.stringify({
-      instruction: citations.length
-        ? 'Use only supported excerpts and cite their exact [doc:chunk-id] markers.'
-        : 'No matching assigned documents are available. Do not invent document facts.',
-      citations,
-      dataClass: citations.every((citation) => citation.demoFictional) ? 'fictional' : 'private',
-    }) }] };
+    try {
+      const { query } = definition.parameters.parse(rawArguments);
+      const citations = await searchDocuments(db, toolContext, query);
+      return { content: [{ type: 'text', text: JSON.stringify({
+        instruction: citations.length
+          ? 'Use only supported excerpts and cite their exact [doc:chunk-id] markers.'
+          : 'No matching assigned documents are available. Do not invent document facts.',
+        citations,
+        dataClass: citations.every((citation) => citation.demoFictional) ? 'fictional' : 'private',
+      }) }] };
+    } catch {
+      return { isError: true, content: [{ type: 'text', text: 'Document search could not query assigned files.' }] };
+    }
   });
 }
 
